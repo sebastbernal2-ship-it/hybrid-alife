@@ -91,6 +91,7 @@ def long_run(
     out: Path,
     checkpoints: set[int],
 ) -> None:
+    out.mkdir(parents=True, exist_ok=True)
     eco = initialize_ecosystem(cfg, params)
     registry = Registry(eco)
     founders = _genomes_of(eco, np.asarray(eco.sim.embodied.alive))
@@ -146,16 +147,15 @@ def long_run(
             "windows": windows,
         }
         (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
-        if count:
-            payload = {
-                "cfg": cfg,
-                "params": params,
-                "founders": founders,
-                "evolved": _genomes_of(eco, alive),
-                "evolved_depth": depth,
-            }
-            (out / "genomes.pkl").write_bytes(pickle.dumps(payload))
-        else:
+        payload = {
+            "cfg": cfg,
+            "params": params,
+            "founders": founders,
+            "evolved": _genomes_of(eco, alive),
+            "evolved_depth": depth,
+        }
+        (out / "genomes.pkl").write_bytes(pickle.dumps(payload))
+        if not count:
             break
 
 
@@ -225,6 +225,15 @@ def common_garden(saved: dict, *, eval_seeds: int, steps: int, cohort: int) -> d
     what the evolved body genes contribute by themselves (eating rate scales with size).
     """
     cfg, params = saved["cfg"], saved["params"]
+    if len(saved["evolved"]["body_radius"]) == 0:
+        return {
+            "train_seed": cfg.seed,
+            "steps": steps,
+            "cohort": cohort,
+            "status": "extinct",
+            "message": "Training population went extinct; common-garden evaluation skipped.",
+            "cohorts": {},
+        }
     rng = np.random.default_rng(12345 + cfg.seed)
     founders = _resample(saved["founders"], cohort, rng)
     evolved = _resample(saved["evolved"], cohort, rng)

@@ -76,8 +76,11 @@ def main() -> int:
             saved, eval_seeds=args.eval_seeds, steps=args.steps, cohort=args.cohort
         )
         (args.run / "garden.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
-        for name, row in result["cohorts"].items():
-            print(name, {k: round(float(np.mean(v)), 4) for k, v in row.items()})
+        if result.get("status") == "extinct":
+            print(json.dumps(result))
+        else:
+            for name, row in result["cohorts"].items():
+                print(name, {k: round(float(np.mean(v)), 4) for k, v in row.items()})
     return 0
 
 

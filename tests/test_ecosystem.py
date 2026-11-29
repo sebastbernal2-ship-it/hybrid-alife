@@ -1,8 +1,11 @@
+import json
+import pickle
 from dataclasses import replace
 
 import jax.numpy as jnp
 import numpy as np
 
+from hybrid_alife import ecosystem_study
 from hybrid_alife.agents.embodied import embodied_observation_dim
 from hybrid_alife.ecosystem import ecosystem_step, initialize_ecosystem, load_ecosystem_config
 from hybrid_alife.ecosystem_study import Registry, load_checkpoint, save_checkpoint
@@ -146,3 +149,25 @@ def test_replay_round_trips_the_recorded_run(tmp_path):
     )
     html = record.standalone(blob, tmp_path / "r.html").read_text(encoding="utf-8")
     assert "REPLAY_B64" in html and "<!--SCRIPT-->" not in html
+
+
+def test_long_run_creates_output_and_garden_reports_extinction(tmp_path, monkeypatch):
+    cfg, params = _small()
+    step = ecosystem_study.ecosystem_step
+
+    def extinct_step(eco):
+        events = step(eco)
+        eco.sim.embodied.alive = jnp.zeros_like(eco.sim.embodied.alive)
+        return events
+
+    monkeypatch.setattr(ecosystem_study, "ecosystem_step", extinct_step)
+    out = tmp_path / "new" / "run"
+    ecosystem_study.long_run(cfg, params, steps=1, window=1, out=out, checkpoints=set())
+
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["extinct"] is True
+    saved = pickle.loads((out / "genomes.pkl").read_bytes())
+    assert len(saved["evolved"]["body_radius"]) == 0
+    result = ecosystem_study.common_garden(saved, eval_seeds=1, steps=1, cohort=2)
+    assert result["status"] == "extinct"
+    assert "went extinct" in result["message"]
