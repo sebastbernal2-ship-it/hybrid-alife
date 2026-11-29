@@ -113,6 +113,7 @@ Decisions:
 | D1 absolute floor (preregistered) | **3/5 seeds**; seeds 1,2 below 0.5, seed 4 passes | `docs/results/embodied_law_absolute_confirmation/` |
 | D1 ablation | **mechanism identified**; flow head, min-alignment, rank replacement necessary | `docs/results/d1_ablation/` |
 | D1 no-immigrant confirmation | **5/5 seeds, claim upgraded**; delta and absolute floor both 5/5 | `docs/results/embodied_law_no_immigrant_confirmation/` |
+| Independent rotated-target live LBM | **64 pairs; primary passes, absolute secondary fails**; fixed-sequence secondary 2 descriptive only | `docs/results/embodied_law_lbm_independent_target/` |
 
 The three studies reproduce with:
 
