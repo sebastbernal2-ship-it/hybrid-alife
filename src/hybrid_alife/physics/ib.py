@@ -26,7 +26,7 @@ STATE_SCHEMA = "hybrid-alife/ib-state/v1"
 
 _ERRORS = {
     -1: "invalid arguments (need ny, nx >= 4, nu > 0, valid indices, finite points)",
-    -2: "a body came within the delta-kernel support (2 cells) of a solid node",
+    -2: "a body delta stencil touched a solid node (active kernel weights are checked)",
     -3: "unstable: non-finite or degenerate state, or speed above 0.3 lattice units; "
     "lower the spring stiffness or the actuation, or raise the viscosity",
 }
@@ -56,6 +56,7 @@ class _Structure(ctypes.Structure):
         ("contact_radius", ctypes.c_double),
         ("contact_k", ctypes.c_double),
         ("ramp_steps", ctypes.c_double),
+        ("kernel", ctypes.c_int32),
         ("n_planes", ctypes.c_int32),
         ("planes", ctypes.c_void_p),
         ("n_discs", ctypes.c_int32),
@@ -255,6 +256,7 @@ class Structure:
     discs: np.ndarray = ()
     wall_range: float = 0.0
     wall_k: float = 0.0
+    kernel: int = 4  # delta support in cells used by the time loop: 4 (default), 3 or 2
 
     @classmethod
     def from_bodies(
@@ -269,7 +271,10 @@ class Structure:
         discs: np.ndarray = (),
         wall_range: float = 0.0,
         wall_k: float = 0.0,
+        kernel: int = 4,
     ) -> Structure:
+        if kernel not in (2, 3, 4):
+            raise ValueError("kernel must be 2, 3 or 4")
         if not bodies:
             raise ValueError("a structure needs at least one body")
         planes = _array(planes, np.float64, (-1, 3))
@@ -335,7 +340,8 @@ class Structure:
         }
         return cls(kinds=tuple(b.kind for b in bodies), tether_k=tether_k,
                    contact_radius=contact_radius, contact_k=contact_k, ramp_steps=ramp_steps,
-                   planes=planes, discs=discs, wall_range=wall_range, wall_k=wall_k, **joined)
+                   planes=planes, discs=discs, wall_range=wall_range, wall_k=wall_k,
+                   kernel=kernel, **joined)
 
     def _c(self) -> _Structure:
         # The arrays are owned by self, which outlives every call that uses the pointers.
@@ -348,7 +354,8 @@ class Structure:
             n_points=len(self.points), n_edges=len(self.edges), n_angles=len(self.angles),
             n_tethers=len(self.tethers), tether_k=self.tether_k,
             contact_radius=self.contact_radius, contact_k=self.contact_k,
-            ramp_steps=self.ramp_steps, n_planes=len(self.planes), n_discs=len(self.discs),
+            ramp_steps=self.ramp_steps, kernel=self.kernel,
+            n_planes=len(self.planes), n_discs=len(self.discs),
             wall_range=self.wall_range, wall_k=self.wall_k, **values,
         )
 
