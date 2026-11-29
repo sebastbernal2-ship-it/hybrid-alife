@@ -175,9 +175,13 @@ def _blind_to(genomes: dict, prefixes: tuple[str, ...]) -> dict:
 
 
 def garden_trial(
-    cfg: ExperimentConfig, params: EcoParams, genomes: dict, steps: int
+    cfg: ExperimentConfig, params: EcoParams, genomes: dict, steps: int, *, food_blind: bool = False
 ) -> dict[str, float]:
     """Frozen genomes (no reproduction) in a fresh world fixed by ``cfg.seed``."""
+    if food_blind and (cfg.embodied.food_gradient_features or cfg.embodied.food_gradient_gain):
+        cfg = replace(cfg, embodied=replace(
+            cfg.embodied, food_gradient_features=False, food_gradient_gain=0.0
+        ))
     eco = initialize_ecosystem(cfg, params)
     n = cfg.embodied.population_size
     count = len(genomes["body_radius"])
@@ -214,7 +218,10 @@ def garden_trial(
     }
 
 
-def common_garden(saved: dict, *, eval_seeds: int, steps: int, cohort: int) -> dict:
+def common_garden(
+    saved: dict, *, eval_seeds: int = 8, steps: int, cohort: int,
+    world_ids: list[int] | None = None,
+) -> dict:
     """Founders vs evolved genomes, plus two controls, in paired fresh worlds.
 
     ``mutated_only``: founder genomes mutated as many times as the evolved median
@@ -254,11 +261,15 @@ def common_garden(saved: dict, *, eval_seeds: int, steps: int, cohort: int) -> d
         "evolved_all_blind": _blind_to(evolved, ("food", "other", "hazard")),
     }
     rows: dict[str, dict[str, list[float]]] = {name: {} for name in cohorts}
-    worlds = [1000 + i for i in range(eval_seeds)]
+    worlds = list(world_ids) if world_ids is not None else [1000 + i for i in range(eval_seeds)]
+    if not worlds or len(set(worlds)) != len(worlds):
+        raise ValueError("world_ids must be non-empty and unique")
     for world_seed in worlds:
         trial_cfg = replace(cfg, seed=world_seed)
         for name, genomes in cohorts.items():
-            for metric, value in garden_trial(trial_cfg, params, genomes, steps).items():
+            for metric, value in garden_trial(
+                trial_cfg, params, genomes, steps, food_blind=name == "evolved_food_blind"
+            ).items():
                 rows[name].setdefault(metric, []).append(value)
     return {
         "train_seed": cfg.seed,

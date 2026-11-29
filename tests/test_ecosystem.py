@@ -8,7 +8,7 @@ import numpy as np
 from hybrid_alife import ecosystem_study
 from hybrid_alife.agents.embodied import embodied_observation_dim
 from hybrid_alife.ecosystem import ecosystem_step, initialize_ecosystem, load_ecosystem_config
-from hybrid_alife.ecosystem_study import Registry, load_checkpoint, save_checkpoint
+from hybrid_alife.ecosystem_study import Registry, _blind_to, load_checkpoint, save_checkpoint
 from hybrid_alife.ecoview import record
 from hybrid_alife.experiments.runner import step_sim
 from hybrid_alife.types import EmbodiedConfig
@@ -50,6 +50,48 @@ def test_compact_senses_point_at_food_and_blind_zeroes_the_outside_world():
     assert np.all(obs[:, 6:9] == 0.0)
     blind = replace(cfg.embodied, blind=True)
     assert np.all(np.asarray(compact_observation(pop, world, blind, cfg.world))[:, :9] == 0)
+
+
+def test_food_blind_observation_is_invariant_to_food_field():
+    cfg, params = _small()
+    eco = initialize_ecosystem(cfg, replace(params, initial_food=0))
+    pop = eco.sim.embodied
+    food_a = jnp.zeros((64, 64, 1))
+    food_b = food_a.at[35, 32, 0].set(1.0)
+    world_a = replace(eco.sim.world, resources=food_a)
+    world_b = replace(eco.sim.world, resources=food_b)
+    obs_a = np.asarray(compact_observation(pop, world_a, cfg.embodied, cfg.world))
+    obs_b = np.asarray(compact_observation(pop, world_b, cfg.embodied, cfg.world))
+    assert not np.array_equal(obs_a[:, :3], obs_b[:, :3])
+    weights = {name: np.ones((64, 10, 3), dtype=np.float32) for name in ("w_xz", "w_xh")}
+    blinded = _blind_to(weights, ("food",))
+    for name in weights:
+        np.testing.assert_array_equal(blinded[name][:, :3], 0.0)
+        np.testing.assert_array_equal(blinded[name][:, 3:], weights[name][:, 3:])
+    np.testing.assert_array_equal(obs_a @ blinded["w_xz"][0], obs_b @ blinded["w_xz"][0])
+
+
+def test_food_blind_garden_disables_optional_gradient_input(monkeypatch):
+    cfg, params = _small()
+    cfg = replace(
+        cfg,
+        embodied=replace(cfg.embodied, food_gradient_features=True, food_gradient_gain=0.5),
+    )
+    observed = []
+    initialize = ecosystem_study.initialize_ecosystem
+
+    def capture(trial_cfg, trial_params):
+        observed.append(trial_cfg.embodied)
+        return initialize(trial_cfg, trial_params)
+
+    monkeypatch.setattr(ecosystem_study, "initialize_ecosystem", capture)
+    genomes = {
+        "body_radius": np.ones(2),
+        "body_aspect": np.ones(2),
+    }
+    ecosystem_study.garden_trial(cfg, params, genomes, steps=0, food_blind=True)
+    assert observed[0].food_gradient_features is False
+    assert observed[0].food_gradient_gain == 0.0
 
 
 def test_compiled_step_matches_the_runner_step():
