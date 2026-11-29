@@ -55,21 +55,59 @@ def write_replay(path: str | Path, meta: dict, arrays: dict[str, tuple[np.ndarra
 
 
 def read_replay(path: str | Path) -> tuple[dict, dict[str, np.ndarray]]:
-    payload = gzip.decompress(Path(path).read_bytes())
-    if payload[:4] != MAGIC:
-        raise ValueError("not an HVR1 replay")
-    size = struct.unpack("<I", payload[4:8])[0]
-    header = json.loads(payload[8 : 8 + size])
-    body = 8 + size
-    arrays = {}
-    for name, spec in header["arrays"].items():
-        dtype = np.dtype(spec["dtype"]).newbyteorder("<")
-        count = int(np.prod(spec["shape"]))
-        raw = np.frombuffer(payload, np.uint8, count * dtype.itemsize, body + spec["offset"])
-        if spec["codec"] == "delta-shuffle":
-            interleaved = raw.reshape(2, -1).T.tobytes()
-            delta = np.frombuffer(interleaved, dtype).reshape(spec["shape"])
-            arrays[name] = np.cumsum(delta, axis=0, dtype=np.int16)
-        else:
-            arrays[name] = np.frombuffer(raw.tobytes(), dtype).reshape(spec["shape"])
-    return header["meta"], arrays
+    try:
+        payload = gzip.decompress(Path(path).read_bytes())
+        if len(payload) < 8 or payload[:4] != MAGIC:
+            raise ValueError("not an HVR1 replay")
+        size = struct.unpack_from("<I", payload, 4)[0]
+        body = 8 + size
+        if size == 0 or body > len(payload):
+            raise ValueError("truncated HVR1 header")
+        try:
+            header = json.loads(payload[8:body])
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid HVR1 header: {exc}") from exc
+        if not isinstance(header, dict) or not isinstance(header.get("meta"), dict):
+            raise ValueError("invalid HVR1 header: expected meta and arrays")
+        table = header.get("arrays")
+        if not isinstance(table, dict):
+            raise ValueError("invalid HVR1 header: arrays must be an object")
+        arrays = {}
+        for name, spec in table.items():
+            if not isinstance(spec, dict):
+                raise ValueError(f"{name}: invalid array specification")
+            dtype_name, shape, offset, codec = (
+                spec.get("dtype"), spec.get("shape"), spec.get("offset"), spec.get("codec")
+            )
+            if dtype_name not in _DTYPES:
+                raise ValueError(f"{name}: unsupported dtype {dtype_name!r}")
+            if codec not in ("raw", "delta-shuffle") or (
+                codec == "delta-shuffle" and dtype_name != "int16"
+            ):
+                raise ValueError(f"{name}: unsupported codec {codec!r} for {dtype_name}")
+            if (not isinstance(shape, list) or not shape
+                    or any(type(dim) is not int or dim < 0 for dim in shape)):
+                raise ValueError(f"{name}: invalid array shape")
+            if type(offset) is not int or offset < 0 or offset % 4:
+                raise ValueError(f"{name}: invalid array offset")
+            dtype = np.dtype(dtype_name).newbyteorder("<")
+            count = int(np.prod(shape, dtype=object))
+            length = count * dtype.itemsize
+            start = body + offset
+            if start > len(payload) or length > len(payload) - start:
+                raise ValueError(f"{name}: truncated array data")
+            raw = np.frombuffer(payload, np.uint8, length, start)
+            if codec == "delta-shuffle":
+                if length % 2:
+                    raise ValueError(f"{name}: invalid delta-shuffle byte length")
+                interleaved = raw.reshape(2, -1).T.tobytes()
+                delta = np.frombuffer(interleaved, dtype).reshape(shape)
+                arrays[name] = np.cumsum(delta, axis=0, dtype=np.int16)
+            else:
+                arrays[name] = np.frombuffer(raw.tobytes(), dtype).reshape(shape)
+        return header["meta"], arrays
+    except ValueError:
+        raise
+    except (OSError, EOFError, gzip.BadGzipFile, json.JSONDecodeError, KeyError,
+            TypeError, struct.error, OverflowError) as exc:
+        raise ValueError(f"invalid HVR1 replay: {exc}") from exc

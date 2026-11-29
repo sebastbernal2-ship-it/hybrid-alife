@@ -49,6 +49,26 @@ def test_replay_rejects_bad_magic(tmp_path):
         read_replay(path)
 
 
+@pytest.mark.parametrize("header,body,message", [
+    (b"", b"", "truncated HVR1 header"),
+    (b"{", b"", "invalid HVR1 header"),
+    (b'{"meta":{},"arrays":{"x":{"dtype":"uint8","shape":[1],"offset":0,"codec":"wat"}}}',
+     b"\0", "unsupported codec"),
+    (b'{"meta":{},"arrays":{"x":{"dtype":"uint8","shape":[1],"offset":-4,"codec":"raw"}}}',
+     b"\0", "invalid array offset"),
+    (b'{"meta":{},"arrays":{"x":{"dtype":"uint8","shape":[2],"offset":0,"codec":"raw"}}}',
+     b"\0", "truncated array data"),
+    (b'{"meta":{},"arrays":{"x":{"dtype":"uint8","shape":[-1],"offset":0,"codec":"raw"}}}',
+     b"", "invalid array shape"),
+])
+def test_replay_reader_rejects_malformed_headers_and_arrays(tmp_path, header, body, message):
+    header += b" " * (-len(header) % 4)
+    path = tmp_path / "malformed.hvr"
+    path.write_bytes(gzip.compress(b"HVR1" + struct.pack("<I", len(header)) + header + body))
+    with pytest.raises(ValueError, match=message):
+        read_replay(path)
+
+
 def test_short_scene_export_matches_the_viewer_layout(tmp_path):
     meta, arrays = read_replay(export(tmp_path / "scene.hvr", beats=1, progress=lambda _: None))
     frames = meta["frames"]
