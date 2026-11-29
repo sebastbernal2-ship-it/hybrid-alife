@@ -45,9 +45,18 @@ never crossed. That is one tested scenario, not a proof: with point spacing near
 velocity field is continuous and by itself already resists crossing; at `r_c = 1.5`
 contact made almost no difference in this test. There is no self-contact.
 
-Walls: `mask` and `ImmersedSim.from_live(structure, live_lbm)` work, but a point whose
-4x4 stencil touches a solid node raises (no wall contact model). `from_live` keeps the
-channel body force, not the periodic box's mean-flow relaxation.
+Walls: `mask` and `ImmersedSim.from_live(structure, live_lbm)` work. Opt-in analytic wall
+surfaces add a soft repulsion to each Lagrangian point within `wall_range`: specify
+`planes` as `(nx, ny, c)` rows with unit normals pointing into the fluid, and/or `discs`
+as `(cx, cy, R)` rows. Plane gap is `nx*x + ny*y - c`; disc gap is distance from the
+centre minus `R`, using periodic minimum image for unwrapped points. The force magnitude
+is `wall_k * (wall_range - gap)` along the normal into the fluid. This is a soft penalty,
+not a hard constraint, and can be exceeded by strong forcing or insufficient stiffness.
+The existing solid-mask check is unchanged: a point whose delta stencil touches a solid
+node raises. For the default 4-point kernel this is a 4x4 stencil; narrower kernels only
+reject nodes with positive weights. Place analytic surfaces far enough outward from solid
+nodes to keep the entire active stencil clear (typically at least 2 cells). `from_live`
+keeps the channel body force, not the periodic box's mean-flow relaxation.
 
 ## Validation
 
@@ -310,5 +319,5 @@ build with `make -B -C native`.
   sharp-interface schemes were not tried. Multi-direct forcing was not tried either: it
   reduces slip in direct-forcing schemes, whereas here points already move with the
   interpolated velocity.
-- Wall contact, self-contact, hard non-overlap constraint, scalar transport, Brownian
+- Self-contact, hard non-overlap constraint, scalar transport, Brownian
   motion, 3-D, threading, and any coupling to agents or evolution.
