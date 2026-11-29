@@ -98,6 +98,10 @@ def git_sha() -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 
+def git_dirty() -> bool:
+    return bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True))
+
+
 def _valid_vector(values, length: int, label: str) -> np.ndarray:
     result = np.asarray(values, dtype=np.float64)
     if result.shape != (length,) or not np.isfinite(result).all():
@@ -337,16 +341,18 @@ def main() -> int:
         args.eval_seeds
     ):
         parser.error("train and eval seed lists must not contain duplicates")
-    prohibited = set(range(10000, 10064)) | set(range(20000, 20064))
+    expected_train = list(range(10000, 10064))
+    expected_eval = list(range(20000, 20064))
     if args.smoke and (
         set(args.train_seeds) - {9990, 9991} or set(args.eval_seeds) - {19990, 19991}
     ):
         parser.error("--smoke only accepts train seeds 9990-9991 and eval seeds 19990-19991")
-    if not args.smoke and (set(args.train_seeds) | set(args.eval_seeds)) & prohibited:
-        parser.error("confirmation seeds are reserved; this script does not launch them")
+    if not args.smoke and (args.train_seeds != expected_train or args.eval_seeds != expected_eval):
+        parser.error("non-smoke runs require the preregistered train/eval seed pairs")
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = {
         "git_sha": git_sha(),
+        "dirty_tree": git_dirty(),
         "train_seeds": args.train_seeds,
         "eval_seeds": args.eval_seeds,
         "workers": args.workers,
@@ -358,7 +364,15 @@ def main() -> int:
     manifest_path = args.out / "manifest.json"
     if manifest_path.exists():
         old = json.loads(manifest_path.read_text())
-        for key in ("git_sha", "train_seeds", "eval_seeds", "protocol", "arms", "smoke"):
+        for key in (
+            "git_sha",
+            "dirty_tree",
+            "train_seeds",
+            "eval_seeds",
+            "protocol",
+            "arms",
+            "smoke",
+        ):
             if old.get(key) != manifest[key]:
                 parser.error(f"cannot resume with mismatched manifest field: {key}")
     else:

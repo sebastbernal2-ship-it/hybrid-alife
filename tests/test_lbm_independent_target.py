@@ -10,7 +10,7 @@ import pytest
 from hybrid_alife.agents.embodied import embodied_observation_dim
 from hybrid_alife.experiments.latent_law_embodied import embodied_law_config
 from hybrid_alife.experiments.runner import initialize_sim, step_sim
-from scripts.analyze_lbm_independent_target import analyze
+from scripts.analyze_lbm_independent_target import _trial_score, analyze
 from scripts.measure_lbm_independent_target import (
     DIAGONALS,
     FLUIDS,
@@ -75,6 +75,31 @@ def test_genome_hash_is_stable_and_sensitive():
 
 
 def test_analysis_rejects_incomplete_run(tmp_path):
-    (tmp_path / "manifest.json").write_text(json.dumps({"git_sha": "abc"}))
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            {
+                "git_sha": "abc",
+                "smoke": False,
+                "dirty_tree": False,
+                "train_seeds": list(range(10000, 10064)),
+                "eval_seeds": list(range(20000, 20064)),
+            }
+        )
+    )
     with pytest.raises(ValueError, match="incomplete run"):
-        analyze(tmp_path, [19990])
+        analyze(tmp_path, list(range(20000, 20064)))
+
+
+def test_analysis_refuses_smoke_gate_verdict(tmp_path):
+    (tmp_path / "manifest.json").write_text(json.dumps({"smoke": True}))
+    with pytest.raises(ValueError, match="smoke"):
+        analyze(tmp_path, list(range(20000, 20064)))
+
+
+def test_trial_score_must_match_step_score_mean(tmp_path):
+    row = {"step_scores": [0.25] * 12, "score": 0.5, "max_lattice_speed": 0.2}
+    with pytest.raises(ValueError, match="invalid scores"):
+        _trial_score(row, tmp_path / "trial.json")
+    row["score"] = 0.25 + 5e-7
+    _, score = _trial_score(row, tmp_path / "trial.json")
+    assert score == pytest.approx(0.2500005)

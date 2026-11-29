@@ -13,6 +13,8 @@ ARMS = ("B", "E", "F", "E-null")
 SETS = ("initial", *ARMS)
 DIAGONALS = range(4)
 ROTATIONS = (-60.0, 60.0)
+TRAIN_SEEDS = list(range(10000, 10064))
+EVAL_SEEDS = list(range(20000, 20064))
 
 
 def _lower(values, confidence=0.975):
@@ -24,15 +26,44 @@ def _lower(values, confidence=0.975):
     return {"mean": mean, "lower_one_sided": mean - float(t.ppf(confidence, len(values) - 1)) * se}
 
 
+def _trial_score(row: dict, path: Path) -> tuple[np.ndarray, float]:
+    step_scores = np.asarray(row["step_scores"], dtype=float)
+    speed = float(row["max_lattice_speed"])
+    score = float(row["score"])
+    if (
+        step_scores.shape != (12,)
+        or not np.isfinite(step_scores).all()
+        or not np.isfinite(speed)
+        or speed > 0.30
+        or not np.isfinite(score)
+        or abs(score - float(step_scores.mean())) > 1e-6
+    ):
+        raise ValueError(f"invalid scores in {path}")
+    return step_scores, score
+
+
 def analyze(root: Path, eval_seeds: list[int]) -> dict:
     manifest = json.loads((root / "manifest.json").read_text())
+    if manifest.get("smoke") is not False:
+        raise ValueError("smoke or unmarked manifest cannot produce a gate verdict")
+    if manifest.get("train_seeds") != TRAIN_SEEDS or manifest.get("eval_seeds") != EVAL_SEEDS:
+        raise ValueError("manifest does not contain the complete preregistered seed pairs")
+    if manifest.get("dirty_tree") is True:
+        raise ValueError("dirty-tree run cannot produce a gate verdict")
+    if eval_seeds != EVAL_SEEDS:
+        raise ValueError("analysis requires the complete preregistered evaluation seed set")
     rows = []
     for seed in eval_seeds:
         marker = root / "seeds" / f"{seed}.json"
         if not marker.exists():
             raise ValueError(f"incomplete run: missing {marker}")
         meta = json.loads(marker.read_text())
-        if not meta.get("complete") or meta.get("git_sha") != manifest["git_sha"]:
+        if (
+            not meta.get("complete")
+            or meta.get("git_sha") != manifest["git_sha"]
+            or meta.get("train_seed") != TRAIN_SEEDS[seed - 20000]
+            or meta.get("eval_seed") != seed
+        ):
             raise ValueError(f"incomplete or mismatched seed marker {seed}")
         trials = {}
         for fluid in ("B", "E", "F"):
@@ -48,16 +79,8 @@ def analyze(root: Path, eval_seeds: list[int]) -> dict:
                         if not path.exists():
                             raise ValueError(f"incomplete run: missing {path}")
                         row = json.loads(path.read_text())
-                        step_scores = np.asarray(row["step_scores"], dtype=float)
-                        speed = float(row["max_lattice_speed"])
-                        if (
-                            step_scores.shape != (12,)
-                            or not np.isfinite(step_scores).all()
-                            or not np.isfinite(speed)
-                            or speed > 0.30
-                        ):
-                            raise ValueError(f"invalid scores in {path}")
-                        values.append(float(row["score"]))
+                        _, score = _trial_score(row, path)
+                        values.append(score)
                     trials[(fluid, genome_set, di)] = float(np.mean(values))
         primary_by_direction = [
             trials[("E", "E", d)] - max(trials[("E", "initial", d)], trials[("E", "E-null", d)])
@@ -77,12 +100,10 @@ def analyze(root: Path, eval_seeds: list[int]) -> dict:
                 if (
                     len(control_trials) != 2
                     or not np.isfinite(float(control["score"]))
-                    or any(
-                        not np.isfinite(t["max_lattice_speed"]) or t["max_lattice_speed"] > 0.30
-                        for t in control_trials
-                    )
                 ):
                     raise ValueError(f"invalid control data in {p}")
+                for trial in control_trials:
+                    _trial_score(trial, p)
                 scores.append(float(control["score"]))
             if policy == "oracle" and min(scores) < 0.999:
                 raise ValueError(f"oracle control below 0.999 for seed {seed}")
