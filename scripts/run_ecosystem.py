@@ -39,6 +39,7 @@ def main() -> int:
     garden = commands.add_parser("garden")
     garden.add_argument("--run", type=Path, required=True)
     garden.add_argument("--eval-seeds", type=int, default=8)
+    garden.add_argument("--world-ids", type=int, nargs="+", help="explicit garden world IDs")
     garden.add_argument("--steps", type=int, default=300)
     garden.add_argument("--cohort", type=int, default=100)
     rec = commands.add_parser("record", help="record a window from a checkpoint")
@@ -73,9 +74,13 @@ def main() -> int:
     else:
         saved = pickle.loads((args.run / "genomes.pkl").read_bytes())
         result = study.common_garden(
-            saved, eval_seeds=args.eval_seeds, steps=args.steps, cohort=args.cohort
+            saved, eval_seeds=args.eval_seeds, steps=args.steps, cohort=args.cohort,
+            world_ids=args.world_ids,
         )
-        (args.run / "garden.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+        target = args.run / "garden.json"
+        if args.world_ids:
+            target = args.run / f"garden_{min(args.world_ids)}_{max(args.world_ids)}.json"
+        target.write_text(json.dumps(result, indent=1), encoding="utf-8")
         if result.get("status") == "extinct":
             print(json.dumps(result))
         else:
