@@ -1,5 +1,9 @@
 # Continuation handoff: hybrid-alife
 
+> **Current checkpoint (2026-11-29).** Main is `022d5da`; ecosystem confirmation is **FAIL, 8/10** at run commit `062b506`. See `results/ecosystem_confirmation/README.md`.
+> Open follow-ups: independent live-fluid scoring target; second-machine D1 replication; wall-bounded transfer; POET collapse.
+> Status correction: camera follow exists in `ecoview`; it is not implemented in `scripts/serve_vivarium.py`.
+
 > **Audit correction (2026-11-26).** The "reversed-law control" is not an independent
 > control: the held-out diagonals are closed under negation, so `reversed[d]` is the same
 > rollout as `evolved[-d]`. The clause only requires `evolved >= 0.2` on every diagonal, and
@@ -13,7 +17,7 @@ result documents it points to.
 ## Where things stand
 
 - Repository: https://github.com/sebastbernal2-ship-it/hybrid-alife
-- `main` merged state: `9fc56ed` (PR #44), with this handoff committed on top.
+- Historical checkpoint (superseded by the current checkpoint above): `9fc56ed` (PR #44).
 - Working tree clean, tests pass (431 at the checkpoint), CI green on Python 3.11 and 3.12.
 - Research question and claim boundary: `docs/RESEARCH_ALIGNMENT.md`
 - Ranked directions and accumulated lessons: `docs/GRAVITY_ROADMAP.md`
@@ -81,8 +85,8 @@ Decisions:
   reset are live.
 - **Click-to-inspect is done** (PR #44). The page shows slot, lineage, energy,
   age, and body, with a lineage-tied selected ring.
-- **Next product step (in progress): camera follow.** Lock the view to the
-  inspected lineage and zoom in so it can be watched up close.
+- **Stale camera-follow note:** camera follow exists in `ecoview`; it is not
+  implemented in `scripts/serve_vivarium.py`.
 - No work is in flight. The next step is a world/product direction or a new
   research question, both needing the captain's word.
 

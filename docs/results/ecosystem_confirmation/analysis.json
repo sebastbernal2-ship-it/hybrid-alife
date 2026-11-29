@@ -1,0 +1,133 @@
+{
+  "seeds": [
+    {
+      "seed": 5,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 76.3616155153513,
+        "steering_toward_food": 0.5225229950478116
+      },
+      "extinct": false
+    },
+    {
+      "seed": 6,
+      "pass": false,
+      "extinct": true
+    },
+    {
+      "seed": 7,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 56.0756418478489,
+        "steering_toward_food": 0.4282659420482142
+      },
+      "extinct": false
+    },
+    {
+      "seed": 8,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 66.6050337457657,
+        "steering_toward_food": 0.48621894906305807
+      },
+      "extinct": false
+    },
+    {
+      "seed": 9,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 72.18646972179413,
+        "steering_toward_food": 0.4550719538190372
+      },
+      "extinct": false
+    },
+    {
+      "seed": 10,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 43.546751559376716,
+        "steering_toward_food": 0.3110884755853965
+      },
+      "extinct": false
+    },
+    {
+      "seed": 11,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 33.206603551506994,
+        "steering_toward_food": 0.20730941576841624
+      },
+      "extinct": false
+    },
+    {
+      "seed": 12,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 69.35703352510929,
+        "steering_toward_food": 0.4652779695371533
+      },
+      "extinct": false
+    },
+    {
+      "seed": 13,
+      "pass": true,
+      "margins": {
+        "food_energy_per_founder": 57.798496111631394,
+        "steering_toward_food": 0.4429949290281572
+      },
+      "extinct": false
+    },
+    {
+      "seed": 14,
+      "pass": false,
+      "margins": {
+        "food_energy_per_founder": 21.081983848810196,
+        "steering_toward_food": 0.11218727785390419
+      },
+      "extinct": false
+    }
+  ],
+  "passing_seeds": 8,
+  "primary_pass": false,
+  "bootstrap_lower_95": {
+    "food_energy_per_founder": 33.92021732280999,
+    "steering_toward_food": 0.23282372258388292
+  },
+  "bootstrap_resamples": 10000,
+  "bootstrap_rng_seed": 20261129,
+  "secondary_pass_by_seed": {
+    "founders": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "mutated_only": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "founder_brains_evolved_bodies": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+}
