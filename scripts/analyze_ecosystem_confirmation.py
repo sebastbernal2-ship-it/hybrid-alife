@@ -12,6 +12,33 @@ METRICS = {"food_energy_per_founder": 20.0, "steering_toward_food": 0.15}
 CONTROLS = ("founders", "mutated_only", "founder_brains_evolved_bodies")
 BOOTSTRAPS = 10_000
 BOOTSTRAP_SEED = 20_261_129
+EXPECTED_WORLDS = 8
+
+
+def _validate_metrics(garden: dict, path: Path | str) -> None:
+    cohorts = ("evolved", "evolved_food_blind", *CONTROLS)
+    for cohort in cohorts:
+        required = METRICS if cohort in ("evolved", "evolved_food_blind") else {
+            "food_energy_per_founder": METRICS["food_energy_per_founder"]
+        }
+        for metric in required:
+            try:
+                values = garden["cohorts"][cohort][metric]
+            except (KeyError, TypeError):
+                raise ValueError(f"{path}: missing metric {metric} in cohort {cohort}") from None
+            try:
+                array = np.asarray(values, dtype=float)
+            except (TypeError, ValueError):
+                raise ValueError(f"{path}: invalid metric {metric} in cohort {cohort}") from None
+            if array.ndim != 1 or len(array) != EXPECTED_WORLDS:
+                raise ValueError(
+                    f"{path}: metric {metric} in cohort {cohort} must contain "
+                    f"exactly {EXPECTED_WORLDS} values"
+                )
+            if not np.isfinite(array).all():
+                raise ValueError(
+                    f"{path}: metric {metric} in cohort {cohort} contains non-finite values"
+                )
 
 
 def analyze(
@@ -19,7 +46,10 @@ def analyze(
 ) -> dict:
     per_seed = []
     secondary_pass = {control: [] for control in CONTROLS}
-    for requested_seed, first, second in records:
+    for record in records:
+        requested_seed, first, second = record[:3]
+        first_path = record[3] if len(record) > 3 else f"seed {requested_seed} first garden"
+        second_path = record[4] if len(record) > 4 else f"seed {requested_seed} second garden"
         if first.get("train_seed") != requested_seed or second.get("train_seed") != requested_seed:
             raise ValueError(f"garden train_seed does not match requested seed {requested_seed}")
         if first.get("status") == "extinct" or second.get("status") == "extinct":
@@ -29,6 +59,8 @@ def analyze(
             second["eval_world_seeds"]
         ) != set(range(blocks[1], blocks[1] + 8)):
             raise ValueError("garden world IDs do not match the preregistered blocks")
+        _validate_metrics(first, first_path)
+        _validate_metrics(second, second_path)
         diffs = {}
         for metric in METRICS:
             a = np.asarray(first["cohorts"]["evolved"][metric]) - np.asarray(
@@ -93,6 +125,8 @@ def main() -> int:
                 seed,
                 json.loads(first_path.read_text()),
                 json.loads(second_path.read_text()),
+                first_path,
+                second_path,
             )
         )
     result = analyze(records, tuple(args.blocks))

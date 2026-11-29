@@ -70,3 +70,20 @@ def test_confirmation_rejects_non_extinct_world_id_mismatch():
         assert "world IDs" in str(exc)
     else:
         raise AssertionError("garden world ID mismatch was accepted")
+
+
+def test_confirmation_rejects_short_missing_and_non_finite_metrics():
+    for invalid_value in ([1.0] * 7, None, [1.0] * 7 + [float("nan")]):
+        first, second = _garden(5, 2000), _garden(5, 3000)
+        if invalid_value is None:
+            del first["cohorts"]["evolved"]["steering_toward_food"]
+        else:
+            first["cohorts"]["evolved"]["steering_toward_food"] = invalid_value
+        try:
+            analyze([(5, first, second, "garden-file.json", "second.json")])
+        except ValueError as exc:
+            message = str(exc)
+            assert "garden-file.json" in message
+            assert "steering_toward_food" in message
+        else:
+            raise AssertionError("invalid cohort metric was accepted")
