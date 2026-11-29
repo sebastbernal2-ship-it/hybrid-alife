@@ -35,12 +35,10 @@ dev = [
 
 [tool.setuptools.package-data]
 "hybrid_alife.ecoview" = ["web/*"]
+"hybrid_alife.viewer" = ["web/*"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.setuptools.package-data]
-"hybrid_alife.viewer" = ["web/*"]
 
 [tool.ruff]
 line-length = 100
