@@ -33,7 +33,16 @@ for ((base=0; base<${#SEEDS[@]}; base+=CONCURRENCY)); do
     seed="${SEEDS[index]}"
     (run_seed "$seed") & pids+=("$!")
   done
-  for pid in "${pids[@]}"; do if ! wait "$pid"; then failed=$((failed+1)); fi; done
-  if ((failed >= 2)); then echo "confirmation stopped: $failed seed jobs failed" >&2; exit 1; fi
+  batch_failed=0
+  for pid in "${pids[@]}"; do
+    if ! wait "$pid"; then
+      failed=$((failed+1))
+      batch_failed=$((batch_failed+1))
+    fi
+  done
+  if ((batch_failed > 0)); then
+    echo "confirmation stopped: $failed seed jobs failed" >&2
+    exit 1
+  fi
 done
 JAX_PLATFORMS=cpu PYTHONPATH="$ROOT/src" "$ROOT/venv/bin/python" "$ROOT/scripts/analyze_ecosystem_confirmation.py" --root "$OUT" --out "$OUT/analysis.json" --seeds "${SEEDS[@]}" --blocks "${BLOCKS[@]}"

@@ -21,7 +21,7 @@ def _garden(seed, block, shift=0.0):
 
 
 def test_confirmation_gate_passes_synthetic_paired_data():
-    result = analyze([(_garden(seed, 2000), _garden(seed, 3000)) for seed in range(5, 15)])
+    result = analyze([(seed, _garden(seed, 2000), _garden(seed, 3000)) for seed in range(5, 15)])
     assert result["primary_pass"]
     assert result["passing_seeds"] == 10
     assert all(
@@ -33,6 +33,40 @@ def test_confirmation_gate_passes_synthetic_paired_data():
 def test_confirmation_uses_worse_block_and_bootstrap_lower_bound():
     a, b = _garden(5, 2000), _garden(5, 3000)
     b["cohorts"]["evolved"]["food_energy_per_founder"] = [10.0] * 8
-    result = analyze([(a, b)] * 10)
+    result = analyze([(5, a, b)] * 10)
     assert not result["primary_pass"]
     assert result["seeds"][0]["margins"]["food_energy_per_founder"] == 10.0
+
+
+def test_confirmation_rejects_mismatched_train_seed_for_either_garden():
+    first, second = _garden(5, 2000), _garden(5, 3000)
+    second["train_seed"] = 6
+    try:
+        analyze([(5, first, second)])
+    except ValueError as exc:
+        assert "train_seed" in str(exc)
+    else:
+        raise AssertionError("mismatched garden train_seed was accepted")
+
+
+def test_confirmation_checks_train_seed_for_extinct_gardens():
+    first, second = _garden(5, 2000), _garden(5, 3000)
+    first["status"] = "extinct"
+    second["train_seed"] = 6
+    try:
+        analyze([(5, first, second)])
+    except ValueError as exc:
+        assert "train_seed" in str(exc)
+    else:
+        raise AssertionError("extinct garden with mismatched train_seed was accepted")
+
+
+def test_confirmation_rejects_non_extinct_world_id_mismatch():
+    first, second = _garden(5, 2000), _garden(5, 3000)
+    first["eval_world_seeds"][0] = -1
+    try:
+        analyze([(5, first, second)])
+    except ValueError as exc:
+        assert "world IDs" in str(exc)
+    else:
+        raise AssertionError("garden world ID mismatch was accepted")

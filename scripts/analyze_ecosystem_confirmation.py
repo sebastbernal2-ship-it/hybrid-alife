@@ -14,12 +14,16 @@ BOOTSTRAPS = 10_000
 BOOTSTRAP_SEED = 20_261_129
 
 
-def analyze(records: list[tuple[dict, dict]], blocks: tuple[int, int] = (2000, 3000)) -> dict:
+def analyze(
+    records: list[tuple[int, dict, dict]], blocks: tuple[int, int] = (2000, 3000)
+) -> dict:
     per_seed = []
     secondary_pass = {control: [] for control in CONTROLS}
-    for first, second in records:
+    for requested_seed, first, second in records:
+        if first.get("train_seed") != requested_seed or second.get("train_seed") != requested_seed:
+            raise ValueError(f"garden train_seed does not match requested seed {requested_seed}")
         if first.get("status") == "extinct" or second.get("status") == "extinct":
-            per_seed.append({"seed": first["train_seed"], "pass": False, "extinct": True})
+            per_seed.append({"seed": requested_seed, "pass": False, "extinct": True})
             continue
         if set(first["eval_world_seeds"]) != set(range(blocks[0], blocks[0] + 8)) or set(
             second["eval_world_seeds"]
@@ -36,7 +40,7 @@ def analyze(records: list[tuple[dict, dict]], blocks: tuple[int, int] = (2000, 3
             diffs[metric] = float(min(a.mean(), b.mean()))
         passed = all(diffs[m] >= threshold for m, threshold in METRICS.items())
         per_seed.append(
-            {"seed": first["train_seed"], "pass": passed, "margins": diffs, "extinct": False}
+            {"seed": requested_seed, "pass": passed, "margins": diffs, "extinct": False}
         )
         for control in CONTROLS:
             secondary_pass[control].append(
@@ -86,6 +90,7 @@ def main() -> int:
         second_path = run / f"garden_{args.blocks[1]}_{args.blocks[1] + 7}.json"
         records.append(
             (
+                seed,
                 json.loads(first_path.read_text()),
                 json.loads(second_path.read_text()),
             )
