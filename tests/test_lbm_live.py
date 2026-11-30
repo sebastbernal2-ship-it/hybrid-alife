@@ -174,6 +174,19 @@ def test_live_lbm_rejects_bad_force_shapes_and_supersonic_flow():
     assert bare.advance(1).u.shape == bare.u.shape
 
 
+def test_live_lbm_speed_guard_checks_incoming_state():
+    import pytest
+
+    fluid = _box(h=7, w=9)
+    velocity = np.full(fluid.mask.shape, 0.4)
+    zero = np.zeros(fluid.mask.shape)
+    f = np.zeros_like(fluid.f)
+    lbm._load().lbm_init(*fluid.mask.shape, 1.0, velocity, zero, f)
+    incoming = replace(fluid, f=f)
+    with pytest.raises(ValueError, match="low-Mach"):
+        incoming.advance(0)
+
+
 def test_world_config_validates_live_lbm_parameters():
     import pytest
 

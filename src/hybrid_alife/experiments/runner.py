@@ -136,7 +136,9 @@ def agent_force_field(
     h, w = world_cfg.height, world_cfg.width
     old = np.asarray(old_positions, dtype=np.float64)
     delta = np.asarray(emb.positions, dtype=np.float64) - old
-    if world_cfg.toroidal:
+    if world_cfg.lbm_box == "straight_channel":
+        delta[:, 0] -= np.round(delta[:, 0])
+    elif world_cfg.toroidal:
         delta -= np.round(delta)
     # Remove passive advection (flow_movement_scale * local flow) so only the agent's own
     # swimming slips relative to the fluid.
@@ -157,7 +159,9 @@ def agent_force_field(
     )
     if world_cfg.lbm_agent_coupling == "dipole":
         return agent_dipole_forces(
-            *args, world_cfg.lbm_dipole_length, world_cfg.toroidal, world_cfg.lbm_solid_force
+            *args, world_cfg.lbm_dipole_length,
+            (True, False) if world_cfg.lbm_box == "straight_channel" else world_cfg.toroidal,
+            world_cfg.lbm_solid_force
         )
     if world_cfg.lbm_agent_coupling == "monopole":
         return agent_reaction_forces(*args, world_cfg.lbm_solid_force)

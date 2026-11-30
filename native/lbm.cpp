@@ -1,4 +1,5 @@
 // D2Q9 BGK lattice-Boltzmann solver with a Guo body force.
+#include <cmath>
 // Periodic in x and y; solid cells (mask != 0) use halfway bounce-back, so
 // channel walls are expressed by masking rows. C ABI for ctypes.
 //
@@ -114,12 +115,31 @@ void lbm_init(int h, int w, double rho0, const double* u, const double* v, doubl
 // Returns steps run, or -1 on invalid arguments.
 int lbm_advance(int h, int w, const uint8_t* mask, double nu, double bx, double by,
                 const double* force, int steps, double* f_io, double* u, double* v,
-                double* rho_out) {
+                double* rho_out, double* max_speed_out, int* max_step_out) {
   const double tau = 3.0 * nu + 0.5;
   if (h < 3 || w < 3 || tau <= 0.5 || steps < 0) return -1;
   const int n = h * w;
   std::vector<double> f(f_io, f_io + n * Q), g(n * Q);
-  for (int s = 0; s < steps; ++s) step_once(h, w, mask, 1.0 / tau, bx, by, force, f, g);
+  double max_speed = 0.0;
+  int max_step = -1;
+  std::vector<double> su(n), sv(n), sr(n);
+  // Include the caller-owned incoming state. Its index remains -1 relative to
+  // this advance, so the wrapper maps it to the preceding global substep.
+  macroscopic(h, w, mask, bx, by, force, f, su.data(), sv.data(), sr.data());
+  for (int i = 0; i < n; ++i) {
+    const double speed = std::hypot(su[i], sv[i]);
+    if (speed > max_speed) max_speed = speed;
+  }
+  for (int s = 0; s < steps; ++s) {
+    step_once(h, w, mask, 1.0 / tau, bx, by, force, f, g);
+    macroscopic(h, w, mask, bx, by, force, f, su.data(), sv.data(), sr.data());
+    for (int i = 0; i < n; ++i) {
+      const double speed = std::hypot(su[i], sv[i]);
+      if (speed > max_speed) { max_speed = speed; max_step = s; }
+    }
+  }
+  *max_speed_out = max_speed;
+  *max_step_out = max_step;
   for (int i = 0; i < n * Q; ++i) f_io[i] = f[i];
   macroscopic(h, w, mask, bx, by, force, f, u, v, rho_out);
   return steps;
