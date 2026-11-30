@@ -48,7 +48,18 @@ def run_trial(args):
     seed, sign, domain, arm, genome_file, output, variant = args
     record_path = Path(output) / f"{seed}_{domain}_{sign:+d}_{arm}_{variant}.json"
     if record_path.exists():
-        return json.loads(record_path.read_text())
+        row = json.loads(record_path.read_text())
+        expected_identity = {
+            "seed": seed,
+            "train_seed": 10000 + seed - 31100,
+            "sign": sign,
+            "domain": domain,
+            "genome_set": arm,
+            "variant": variant,
+        }
+        if any(row.get(key) != value for key, value in expected_identity.items()):
+            raise ValueError(f"cached trial identity mismatch in {record_path}")
+        return row
     dataset = pickle.loads(Path(genome_file).read_bytes())
     genomes = dataset["B"]["initial"] if arm == "initial" else dataset[arm]["genomes"]
     cfg = embodied_law_config(
@@ -85,6 +96,8 @@ def run_trial(args):
         state.lbm = state.lbm.with_uniform_flow((float(sign) * 0.0499028, 0.0))
     # Diagnostic-only bypass: retain native evolution, but advance one substep at a time
     # to locate the peak cell and preserve every intermediate field.
+    # This bypass is local to this diagnostic process and is restored in finally.
+    # States after the first 0.3 exceedance are outside the validated low-Mach regime.
     old_guard = lbm.MAX_LATTICE_SPEED
     lbm.MAX_LATTICE_SPEED = float("inf")
     original = LiveLBM.advance
@@ -197,6 +210,26 @@ def generate_report(out, seeds=None):
     rows = load_rows(out, seeds)
     if not rows:
         raise ValueError(f"no baseline trial records found in {out}")
+    selected_seeds = sorted(
+        set(int(s) for s in seeds) if seeds is not None else {int(r["seed"]) for r in rows}
+    )
+    expected_baseline = {
+        (seed, domain, sign, genome, "baseline")
+        for seed in selected_seeds
+        for domain in ("channel", "periodic")
+        for sign in SIGNS
+        for genome in SETS
+    }
+    actual_baseline = {
+        (int(r["seed"]), r["domain"], int(r["sign"]), r["genome_set"], r["variant"])
+        for r in rows
+    }
+    if actual_baseline != expected_baseline:
+        missing = sorted(expected_baseline - actual_baseline)
+        unexpected = sorted(actual_baseline - expected_baseline)
+        raise ValueError(
+            f"baseline record combinations mismatch; missing={missing}, unexpected={unexpected}"
+        )
     summary = {}
     for domain in ("channel", "periodic"):
         summary[domain] = {}
@@ -225,8 +258,20 @@ def generate_report(out, seeds=None):
                 f"{row['genome_set']}_{variant}.json"
             )
             path = out / filename
-            if path.exists():
-                ablations.append(json.loads(path.read_text()))
+            if not path.exists():
+                raise ValueError(f"missing expected ablation record {path}")
+            ablation = json.loads(path.read_text())
+            expected_identity = {
+                "seed": int(row["seed"]),
+                "train_seed": int(row["train_seed"]),
+                "sign": int(row["sign"]),
+                "domain": row["domain"],
+                "genome_set": row["genome_set"],
+                "variant": variant,
+            }
+            if any(ablation.get(key) != value for key, value in expected_identity.items()):
+                raise ValueError(f"cached ablation identity mismatch in {path}")
+            ablations.append(ablation)
     (out / "summary.json").write_text(
         json.dumps(dict(distribution=summary, worst=worst, ablations=ablations), indent=2) + "\n"
     )
@@ -234,6 +279,10 @@ def generate_report(out, seeds=None):
         "# Wall speed diagnosis",
         "",
         "Diagnostic only; not preregistered. The stopped study and its results remain unchanged.",
+        "Distribution p95 uses NumPy's default linear quantile method (type 7).",
+        "The 0.3 speed guard is disabled only in this diagnostic to record peaks. States after a "
+        "first exceedance are outside the validated low-Mach regime; peaks above 0.3 and ablation "
+        "peaks are indicative only, not valid physics.",
         "No policy or alignment scores are reported.",
         "",
         "## Per-domain and genome-set distribution",
@@ -280,7 +329,10 @@ def generate_report(out, seeds=None):
         peaks = [max(r["per_substep"], key=lambda x: float(x["max_speed"])) for r in exceedances]
         locations = [int(x["wall_distance"]) for x in peaks if x["wall_distance"] is not None]
         densities = [float(x["density"]) for x in peaks]
-        counts = [int(x["agent_count_at_outer_step_start"]) for x in peaks]
+        counts = [
+            int(x.get("agent_count_at_outer_step_start", x.get("local_agent_count", 0)))
+            for x in peaks
+        ]
         facts = (
             f"Facts: {len(exceedances)} of {len(rows)} baseline trials exceeded 0.30, "
             "all in channel/E or channel/B. "
@@ -331,7 +383,7 @@ def generate_report(out, seeds=None):
         "Follow-up mechanism tests require a separate preregistered study.",
         "",
     ]
-    report = out.parent / "wall_speed_diagnosis.md"
+    report = out / "wall_speed_diagnosis.md"
     report.write_text("\n".join(lines))
     return report
 

@@ -2,18 +2,22 @@
 
 Diagnostic only; not preregistered. The stopped study and its results remain unchanged. No policy or alignment scores are reported.
 
+The 0.3 speed guard is disabled only in this diagnostic to record peaks; the override is restored before the diagnostic process continues. Any state after the first exceedance is outside the validated low-Mach regime. Peaks above 0.3 and ablation peaks are indicative only, not valid physics. No claim here relies on post-exceedance values as valid physics.
+
+Only the distribution, worst-trial, and ablation tables are generated from cached records; the audit and interpretation text is hand-written. Distribution p95 uses NumPy's default linear quantile method (`np.quantile(values, 0.95)`, Hyndman–Fan type 7).
+
 ## Per-domain and genome-set distribution
 
 | Domain | Genome set | n | min | median | p95 | max | >0.30 rate |
 |---|---|---:|---:|---:|---:|---:|---:|
-| channel | initial | 128 | 0.076104 | 0.110572 | 0.161636 | 0.245182 | 0.0% |
-| channel | E-null | 128 | 0.074602 | 0.106119 | 0.168161 | 0.222069 | 0.0% |
-| channel | E | 128 | 0.093569 | 0.186047 | 0.283013 | 0.328008 | 3.9% |
-| channel | B | 128 | 0.094094 | 0.180403 | 0.260284 | 0.338142 | 1.6% |
-| periodic | initial | 128 | 0.072279 | 0.107155 | 0.141668 | 0.170966 | 0.0% |
-| periodic | E-null | 128 | 0.066895 | 0.103795 | 0.138675 | 0.174859 | 0.0% |
-| periodic | E | 128 | 0.090427 | 0.139647 | 0.208361 | 0.237389 | 0.0% |
-| periodic | B | 128 | 0.084452 | 0.134275 | 0.197625 | 0.228927 | 0.0% |
+| channel | initial | 128 | 0.076104 | 0.110572 | 0.165485 | 0.245182 | 0.0% |
+| channel | E-null | 128 | 0.074602 | 0.106119 | 0.168420 | 0.222069 | 0.0% |
+| channel | E | 128 | 0.093569 | 0.186047 | 0.285225 | 0.328008 | 3.9% |
+| channel | B | 128 | 0.094094 | 0.180403 | 0.261817 | 0.338142 | 1.6% |
+| periodic | initial | 128 | 0.072279 | 0.107155 | 0.142804 | 0.170966 | 0.0% |
+| periodic | E-null | 128 | 0.066895 | 0.103795 | 0.140089 | 0.174859 | 0.0% |
+| periodic | E | 128 | 0.090427 | 0.139647 | 0.210286 | 0.237389 | 0.0% |
+| periodic | B | 128 | 0.084452 | 0.134275 | 0.198565 | 0.228927 | 0.0% |
 
 ## Worst baseline trials
 
