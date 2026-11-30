@@ -135,6 +135,8 @@ class WorldConfig:
             raise ValueError(
                 f"unknown lbm_solid_force={self.lbm_solid_force!r} (drop or redistribute)"
             )
+        if self.lbm_box == "straight_channel" and self.lbm_solid_force == "redistribute":
+            raise ValueError("lbm_solid_force='redistribute' is not supported for straight_channel")
         if self.lbm_geometry == "serpentine" and (
             self.flow_solver != "lbm_live" or self.lbm_box != "channel"
         ):

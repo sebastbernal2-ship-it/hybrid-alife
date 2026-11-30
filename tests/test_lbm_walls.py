@@ -186,3 +186,10 @@ def test_defaults_keep_the_recorded_behaviour_and_bad_values_are_rejected():
     ):
         with pytest.raises(ValueError, match=match):
             replace(cfg.world, **bad)
+
+
+def test_straight_channel_rejects_periodic_force_redistribution():
+    cfg = load_config("configs/ablation_lbm_live.yaml")
+    with pytest.raises(ValueError, match="not supported for straight_channel"):
+        replace(cfg.world, width=14, height=14, lbm_box="straight_channel",
+                lbm_solid_force="redistribute")
