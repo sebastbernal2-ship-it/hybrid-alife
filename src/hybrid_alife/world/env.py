@@ -347,6 +347,10 @@ def new_live_lbm(cfg: WorldConfig):
             relax_steps=cfg.lbm_law_relax_steps,
         )
     if cfg.lbm_box == "straight_channel":
+        if cfg.lbm_viscosity != 0.10 or cfg.lbm_peak_speed != 0.075:
+            raise ValueError(
+                "straight_channel requires lbm_viscosity=0.10 and lbm_peak_speed=0.075"
+            )
         return LiveLBM.channel(cfg.height, cfg.width, nu=0.10, peak_speed=0.075,
                                warm_steps=3000, force_sign=cfg.lbm_channel_sign, channel_mode=True)
     if cfg.lbm_geometry == "serpentine":
@@ -535,6 +539,7 @@ def gather_patch(
     oy, ox = jnp.meshgrid(offsets, offsets, indexing="ij")
     ry = grid[:, 0:1, None] + oy[None]
     rx = grid[:, 1:2, None] + ox[None]
+    # Straight channels are periodic along rows (axis 0), independent of toroidal.
     ry = jnp.mod(ry, h) if toroidal or channel else jnp.clip(ry, 0, h - 1)
     if channel:
         rx = jnp.clip(rx, 1, w - 2)

@@ -2,6 +2,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybrid_alife.physics.lbm import LiveLBM, agent_reaction_forces, channel_body_force
+from hybrid_alife.world.compact_senses import _nearest_cell
 from hybrid_alife.world.env import (
     _compute_shear,
     _compute_shear_gradient,
@@ -49,6 +50,16 @@ def test_channel_observation_patch_clamps_wall_axis_but_wraps_axial_axis():
     patch = np.asarray(gather_patch(field, positions, 1, 14, 14, True, channel=True)).reshape(3, 3)
     assert np.all(patch[:, 0] == field[jnp.asarray([13, 0, 1]), 1, 0])
     assert np.all(patch[:, 1] == field[jnp.asarray([13, 0, 1]), 1, 0])
+
+
+def test_channel_compact_sensing_wraps_axially_and_clamps_wall_axis_when_not_toroidal():
+    field = jnp.zeros((14, 14), dtype=jnp.float32).at[13, 2].set(1.0)
+    positions = jnp.asarray([[0.5 / 14, 2.5 / 14]])
+    direction, _ = _nearest_cell(field, positions, 2, toroidal=False, channel=True)
+    assert float(direction[0, 0]) < 0.0  # food across periodic axial seam
+    wall_only = jnp.zeros((14, 14), dtype=jnp.float32).at[0, 2].set(1.0)
+    wall_direction, _ = _nearest_cell(wall_only, positions, 2, toroidal=False, channel=True)
+    np.testing.assert_array_equal(wall_direction, 0.0)  # wall cells are never candidates
 
 
 def test_channel_shear_derivatives_are_axially_translation_equivariant():

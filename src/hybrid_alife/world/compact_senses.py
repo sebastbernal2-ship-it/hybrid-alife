@@ -30,7 +30,8 @@ _PRESENT = 0.15
 
 
 def _nearest_cell(
-    field: jax.Array, positions: jax.Array, radius: int, toroidal: bool
+    field: jax.Array, positions: jax.Array, radius: int, toroidal: bool,
+    channel: bool = False,
 ) -> tuple[jax.Array, jax.Array]:
     """Direction to the nearest present cell, scaled by closeness; and the level underfoot.
 
@@ -44,12 +45,19 @@ def _nearest_cell(
     ry = cell[:, 0, None] + oy.reshape(-1)[None]
     rx = cell[:, 1, None] + ox.reshape(-1)[None]
     inside = jnp.ones_like(ry, dtype=bool)
-    if not toroidal:
+    if channel:
+        inside = (rx >= 1) & (rx < w - 1)
+        sample_y, sample_x = ry % h, jnp.clip(rx, 1, w - 2)
+    elif toroidal:
+        sample_y, sample_x = ry % h, rx % w
+    else:
         inside = (ry >= 0) & (ry < h) & (rx >= 0) & (rx < w)
-    level = field[ry % h, rx % w]
-    delta = jnp.stack(
-        [ry + 0.5 - scaled[:, 0, None], rx + 0.5 - scaled[:, 1, None]], axis=-1
-    )
+        sample_y, sample_x = ry % h, rx % w
+    level = field[sample_y, sample_x]
+    dy = ry + 0.5 - scaled[:, 0, None]
+    if channel or toroidal:
+        dy = dy - jnp.round(dy / h) * h
+    delta = jnp.stack([dy, rx + 0.5 - scaled[:, 1, None]], axis=-1)
     dist = jnp.linalg.norm(delta, axis=-1)
     dist = jnp.where((level > _PRESENT) & inside & (dist <= radius), dist, jnp.inf)
     best = jnp.argmin(dist, axis=1)
@@ -72,14 +80,18 @@ def compact_observation(
     n = pop.positions.shape[0]
     radius = cfg.compact_sense_radius
     food_dir, food_here = _nearest_cell(
-        world.resources[..., 0], pop.positions, radius, world_cfg.toroidal
+        world.resources[..., 0], pop.positions, radius, world_cfg.toroidal,
+        world_cfg.lbm_box == "straight_channel",
     )
     hazard_dir, hazard_here = _nearest_cell(
-        world.hazards[..., 0], pop.positions, radius, world_cfg.toroidal
+        world.hazards[..., 0], pop.positions, radius, world_cfg.toroidal,
+        world_cfg.lbm_box == "straight_channel",
     )
 
     delta = pop.positions[None, :, :] - pop.positions[:, None, :]  # i -> j
-    if world_cfg.toroidal:
+    if world_cfg.lbm_box == "straight_channel":
+        delta = delta.at[..., 0].add(-jnp.round(delta[..., 0]))
+    elif world_cfg.toroidal:
         delta = delta - jnp.round(delta)
     cells = delta * jnp.array([world_cfg.height, world_cfg.width])
     dist = jnp.linalg.norm(cells, axis=-1)

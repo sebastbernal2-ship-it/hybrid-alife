@@ -78,3 +78,14 @@ def test_world_frame_legacy_lbm_matches_the_live_channel(regime):
 def test_unknown_lbm_frame_is_rejected():
     with pytest.raises(ValueError, match="lbm_frame"):
         _world(lbm_frame="rows")
+
+
+def test_straight_channel_rejects_silently_overridden_physics():
+    channel = replace(
+        load_config("configs/ablation_lbm_flow.yaml").world,
+        width=14, height=14, flow_solver="lbm_live", lbm_box="straight_channel",
+        lbm_viscosity=0.10, lbm_peak_speed=0.075, flow_noise_std=0.0,
+    )
+    new_live_lbm(channel)
+    with pytest.raises(ValueError, match="straight_channel requires"):
+        new_live_lbm(replace(channel, lbm_peak_speed=0.05))
