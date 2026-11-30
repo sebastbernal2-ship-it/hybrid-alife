@@ -348,7 +348,7 @@ class LiveLBM:
         checked_speed = float(max_speed[0])
         checked_index = self.substep_count + int(max_index[0])
         if not np.isfinite(checked_speed) or checked_speed > MAX_LATTICE_SPEED:
-            where = f" at substep {checked_index}" if self.channel_mode else ""
+            where = f" at substep {checked_index}"
             raise ValueError(
                 f"live LBM velocity {checked_speed:.3g}{where} exceeds the low-Mach limit "
                 f"{MAX_LATTICE_SPEED} (lattice units); lower lbm_agent_drag or lbm_peak_speed, "

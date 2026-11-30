@@ -2,7 +2,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybrid_alife.physics.lbm import LiveLBM, agent_reaction_forces, channel_body_force
-from hybrid_alife.world.env import gather_patch
+from hybrid_alife.world.env import (
+    _compute_shear,
+    _compute_shear_gradient,
+    gather_patch,
+)
 
 
 def _channel(sign=1):
@@ -45,6 +49,22 @@ def test_channel_observation_patch_clamps_wall_axis_but_wraps_axial_axis():
     patch = np.asarray(gather_patch(field, positions, 1, 14, 14, True, channel=True)).reshape(3, 3)
     assert np.all(patch[:, 0] == field[jnp.asarray([13, 0, 1]), 1, 0])
     assert np.all(patch[:, 1] == field[jnp.asarray([13, 0, 1]), 1, 0])
+
+
+def test_channel_shear_derivatives_are_axially_translation_equivariant():
+    # H != W catches accidental use of the wall-normal dimension as the
+    # periodic axis. Axis 0 is axial; axis 1 contains the walls.
+    h, w = 9, 13
+    flow = jnp.arange(h * w * 2, dtype=jnp.float32).reshape(h, w, 2) ** 0.5
+
+    def derived(value):
+        shear = _compute_shear(value, channel=True)
+        return shear, _compute_shear_gradient(shear, channel=True)
+
+    base = derived(flow)
+    shifted = derived(jnp.roll(flow, 3, axis=0))
+    for actual, expected in zip(shifted, base, strict=True):
+        np.testing.assert_allclose(actual, jnp.roll(expected, 3, axis=0))
 
 
 def test_near_wall_agent_force_stays_in_fluid_side():

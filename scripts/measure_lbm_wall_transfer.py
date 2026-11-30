@@ -125,9 +125,11 @@ def _validate_trial(row: dict, *, seed: int, domain: str, sign: int, arm: str,
         finite_values.append(row["score"])
     if not np.isfinite(np.asarray(finite_values, float)).all():
         raise ValueError(f"non-finite trial data in {path}")
+    if row["max_lattice_speed"] > 0.30 or row["substep_max_lattice_speed"] > 0.30:
+        raise ValueError(f"resume trial exceeds the 0.30 lattice-speed guard in {path}")
     if row["observation_finite"] is not True or not isinstance(row["observation_shape"], list):
         raise ValueError(f"malformed observation data in {path}")
-    if row["max_substep_index"] < 0 or row["trial_stream_seed"] != _stream(seed, sign):
+    if row["max_substep_index"] < -1 or row["trial_stream_seed"] != _stream(seed, sign):
         raise ValueError(f"malformed substep/seed provenance in {path}")
 
 
@@ -232,7 +234,8 @@ def evaluate(
         "control": control,
         "score": float(np.mean(scores)) if scores else None,
         "step_scores": scores,
-        "max_lattice_speed": max(speeds),
+        # Preserve the all-substep maximum in the primary recorded maximum too.
+        "max_lattice_speed": max(max(speeds), max(substep_speeds)),
         "substep_max_lattice_speed": max(substep_speeds),
         "max_substep_index": int(state.lbm.max_substep_index),
         "wall_contacts": contacts,

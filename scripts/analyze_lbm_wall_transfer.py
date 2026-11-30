@@ -86,7 +86,7 @@ def analyze(root: Path):
                         or not isinstance(config.get("world"), dict)
                         or config["world"] != expected_world
                         or not isinstance(row.get("max_substep_index"), int)
-                        or row["max_substep_index"] < 0
+                        or row["max_substep_index"] < -1
                         or not isinstance(row.get("survival"), list)
                         or len(row["survival"]) != 12
                         or not isinstance(row.get("mean_flow"), list)

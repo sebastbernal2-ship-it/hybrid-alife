@@ -80,3 +80,8 @@ def test_resume_trial_requires_complete_finite_matching_provenance(tmp_path: Pat
         _validate_trial(bad, seed=31000, domain="channel", sign=1, arm="oracle",
                         git_sha="sha", speed=0.05, smoke=True,
                         genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")
+    bad = dict(row, max_lattice_speed=0.29, substep_max_lattice_speed=0.31)
+    with pytest.raises(ValueError, match="0.30 lattice-speed guard"):
+        _validate_trial(bad, seed=31000, domain="channel", sign=1, arm="oracle",
+                        git_sha="sha", speed=0.05, smoke=True,
+                        genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")

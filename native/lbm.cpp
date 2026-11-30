@@ -123,6 +123,13 @@ int lbm_advance(int h, int w, const uint8_t* mask, double nu, double bx, double 
   double max_speed = 0.0;
   int max_step = -1;
   std::vector<double> su(n), sv(n), sr(n);
+  // Include the caller-owned incoming state. Its index remains -1 relative to
+  // this advance, so the wrapper maps it to the preceding global substep.
+  macroscopic(h, w, mask, bx, by, force, f, su.data(), sv.data(), sr.data());
+  for (int i = 0; i < n; ++i) {
+    const double speed = std::hypot(su[i], sv[i]);
+    if (speed > max_speed) max_speed = speed;
+  }
   for (int s = 0; s < steps; ++s) {
     step_once(h, w, mask, 1.0 / tau, bx, by, force, f, g);
     macroscopic(h, w, mask, bx, by, force, f, su.data(), sv.data(), sr.data());
