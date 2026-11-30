@@ -69,6 +69,28 @@ def analyze(root: Path):
                         or row.get("genome_set") != arm
                     ):
                         raise ValueError(f"trial identity mismatch in {p}")
+                    config = row.get("config")
+                    expected_world = dict(manifest.get("config", {}).get(domain, {}))
+                    if domain == "channel":
+                        expected_world["lbm_channel_sign"] = sign
+                    elif isinstance(config, dict):
+                        expected_world["lbm_peak_speed"] = config.get("profile_speed")
+                    if (
+                        row.get("git_sha") != manifest.get("git_sha")
+                        or not isinstance(config, dict)
+                        or config.get("control") != (arm if arm in ("oracle", "fixed", "anchor") else "genome")
+                        or config.get("ticks") != 12
+                        or not isinstance(config.get("world"), dict)
+                        or config["world"] != expected_world
+                        or not isinstance(row.get("max_substep_index"), int)
+                        or row["max_substep_index"] < 0
+                        or not isinstance(row.get("survival"), list)
+                        or len(row["survival"]) != 12
+                        or not isinstance(row.get("mean_flow"), list)
+                        or len(row["mean_flow"]) != 2
+                        or not np.isfinite(np.asarray(row["mean_flow"], float)).all()
+                    ):
+                        raise ValueError(f"trial provenance/shape mismatch in {p}")
                     data[(seed, domain, sign, arm)] = score
     gate1 = [
         min(

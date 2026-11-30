@@ -210,6 +210,7 @@ class LiveLBM:
     channel_mode: bool = False
     max_substep_speed: float = 0.0
     max_substep_index: int = -1
+    substep_count: int = 0
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -345,8 +346,9 @@ class LiveLBM:
         # The protocol's low-Mach guard applies to every substep, including periodic trials;
         # checking only the final state can miss a transient overspeed within an advance batch.
         checked_speed = float(max_speed[0])
+        checked_index = self.substep_count + int(max_index[0])
         if not np.isfinite(checked_speed) or checked_speed > MAX_LATTICE_SPEED:
-            where = f" at substep {int(max_index[0])}" if self.channel_mode else ""
+            where = f" at substep {checked_index}" if self.channel_mode else ""
             raise ValueError(
                 f"live LBM velocity {checked_speed:.3g}{where} exceeds the low-Mach limit "
                 f"{MAX_LATTICE_SPEED} (lattice units); lower lbm_agent_drag or lbm_peak_speed, "
@@ -358,10 +360,13 @@ class LiveLBM:
             u=u,
             v=v,
             rho=rho,
+            substep_count=self.substep_count + steps,
             max_substep_speed=max(float(self.max_substep_speed), float(max_speed[0])),
-            max_substep_index=int(max_index[0])
-            if max_speed[0] >= self.max_substep_speed
-            else self.max_substep_index,
+            max_substep_index=(
+                checked_index
+                if max_speed[0] >= self.max_substep_speed
+                else self.max_substep_index
+            ),
         )
 
     def with_pending_force(self, force: np.ndarray) -> LiveLBM:

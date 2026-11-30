@@ -27,6 +27,9 @@ def test_straight_channel_smoke_profile_and_conservation():
     drift = np.max(np.abs(advanced.velocity()[:, :, 0].mean(axis=0) - profile)) / 0.075
     assert drift < 1e-5
     assert advanced.max_substep_index >= 0
+    second = advanced.advance(120)
+    assert second.max_substep_index >= advanced.max_substep_index
+    assert second.substep_count == 3240
     assert advanced.max_substep_speed >= np.max(np.linalg.norm(advanced.velocity(), axis=-1))
 
 

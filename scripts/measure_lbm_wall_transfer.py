@@ -62,7 +62,7 @@ def _atomic(path: Path, obj: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(obj, sort_keys=True, indent=2, allow_nan=False) + "\n")
-    tmp.replace(path)
+    os.replace(tmp, path)
 
 
 def _git_sha() -> str:
@@ -76,6 +76,56 @@ def _dirty() -> bool:
 def _stream(seed: int, sign: int) -> int:
     raw = hashlib.sha256(f"wall-transfer:{seed}:{sign}".encode()).digest()[:4]
     return int.from_bytes(raw, "little")
+
+
+def _trial_config(domain: str, control: str, speed: float, sign: int) -> dict:
+    world = dict(CHANNEL if domain == "channel" else PERIODIC)
+    if domain == "channel":
+        world["lbm_channel_sign"] = sign
+    else:
+        world["lbm_peak_speed"] = speed
+    return {
+        "world": world,
+        "control": control,
+        "profile_speed": None if domain == "channel" else speed,
+        "score_enabled": True,
+        "ticks": 12,
+    }
+
+
+def _validate_trial(row: dict, *, seed: int, domain: str, sign: int, arm: str,
+                    git_sha: str, speed: float, smoke: bool, path: Path) -> None:
+    required = {
+        "seed", "sign", "domain", "control", "score", "step_scores",
+        "max_lattice_speed", "substep_max_lattice_speed", "max_substep_index",
+        "wall_contacts", "survival", "mean_flow", "profile_speed",
+        "observation_finite", "observation_shape", "trial_stream_seed",
+        "action_trace_sha256", "score_enabled", "genome_set", "git_sha", "config",
+    }
+    if not isinstance(row, dict) or not required <= row.keys():
+        raise ValueError(f"malformed or incomplete trial in {path}")
+    if (row["seed"], row["domain"], row["sign"], row["genome_set"]) != (seed, domain, sign, arm):
+        raise ValueError(f"resume trial identity mismatch in {path}")
+    control = arm if arm in ("oracle", "fixed", "anchor") else "genome"
+    expected_config = _trial_config(domain, control, speed, sign)
+    if row["git_sha"] != git_sha or row["config"] != expected_config:
+        raise ValueError(f"resume trial provenance mismatch in {path}")
+    if not isinstance(row["step_scores"], list) or len(row["step_scores"]) != 12:
+        raise ValueError(f"malformed score shape in {path}")
+    if not isinstance(row["survival"], list) or len(row["survival"]) != 12:
+        raise ValueError(f"malformed survival shape in {path}")
+    if not isinstance(row["mean_flow"], list) or len(row["mean_flow"]) != 2:
+        raise ValueError(f"malformed flow shape in {path}")
+    finite_values = [*row["step_scores"], *row["mean_flow"], row["max_lattice_speed"],
+                     row["substep_max_lattice_speed"], row["profile_speed"]]
+    if row["score"] is not None:
+        finite_values.append(row["score"])
+    if not np.isfinite(np.asarray(finite_values, float)).all():
+        raise ValueError(f"non-finite trial data in {path}")
+    if row["observation_finite"] is not True or not isinstance(row["observation_shape"], list):
+        raise ValueError(f"malformed observation data in {path}")
+    if row["max_substep_index"] < 0 or row["trial_stream_seed"] != _stream(seed, sign):
+        raise ValueError(f"malformed substep/seed provenance in {path}")
 
 
 def _mean_flow(lbm) -> np.ndarray:
@@ -224,7 +274,7 @@ def verify_archive(archive: Path, extracted: Path) -> dict:
 
 
 def _seed_job(args):
-    seed, output, speed, smoke = args
+    seed, output, speed, smoke, git_sha = args
     train_seed = TRAIN_SEEDS[seed - 30000] if not smoke else TRAIN_SEEDS[0]
     data = pickle.loads(
         (ROOT / "outputs/lbm_independent_target/genomes" / f"train_{train_seed}.pkl").read_bytes()
@@ -257,15 +307,12 @@ def _seed_job(args):
                     raise
                 row["genome_set"] = arm
                 path = Path(output) / "trials" / f"{seed}_{domain}_{sign:+d}_{arm}.json"
+                row["git_sha"] = git_sha
+                row["config"] = _trial_config(domain, row["control"], speed, sign)
                 if path.exists():
                     row = json.loads(path.read_text())
-                    if (
-                        row.get("seed") != seed
-                        or row.get("domain") != domain
-                        or row.get("sign") != sign
-                        or row.get("genome_set") != arm
-                    ):
-                        raise ValueError(f"resume trial identity mismatch in {path}")
+                    _validate_trial(row, seed=seed, domain=domain, sign=sign, arm=arm,
+                                    git_sha=git_sha, speed=speed, smoke=smoke, path=path)
                 else:
                     _atomic(path, row)
                 if row["max_lattice_speed"] > 0.30 or row["substep_max_lattice_speed"] > 0.30:
@@ -321,6 +368,7 @@ def main() -> int:
         "domains": ["channel", "periodic"],
         "signs": list(SIGNS),
         "protocol": PROTOCOL,
+        "config": {"channel": CHANNEL, "periodic": PERIODIC, "ticks": 12},
         "provenance": provenance,
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
@@ -337,6 +385,7 @@ def main() -> int:
             "domains",
             "signs",
             "protocol",
+            "config",
             "provenance",
         ):
             if previous.get(key) != manifest[key]:
@@ -374,7 +423,7 @@ def main() -> int:
             "periodic_match_speed": speed,
         },
     )
-    jobs = [(seed, str(a.out), speed, a.smoke) for seed in seeds]
+    jobs = [(seed, str(a.out), speed, a.smoke, git) for seed in seeds]
     with mp.get_context("spawn").Pool(2) as pool:
         for result in pool.imap_unordered(_seed_job, jobs):
             result.update(git_sha=git)
