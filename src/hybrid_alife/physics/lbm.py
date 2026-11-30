@@ -55,18 +55,35 @@ def _load() -> ctypes.CDLL:
         lib = ctypes.CDLL(str(_LIB_PATH))
         dp = np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")
         lib.lbm_solve.argtypes = [
-            ctypes.c_int, ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
             np.ctypeslib.ndpointer(np.uint8, flags="C_CONTIGUOUS"),
-            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_int, dp, dp, dp,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_int,
+            dp,
+            dp,
+            dp,
         ]
         lib.lbm_solve.restype = ctypes.c_int
         lib.lbm_init.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_double, dp, dp, dp]
         lib.lbm_init.restype = None
         lib.lbm_advance.argtypes = [
-            ctypes.c_int, ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
             np.ctypeslib.ndpointer(np.uint8, flags="C_CONTIGUOUS"),
-            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_void_p,
-            ctypes.c_int, dp, dp, dp, dp,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_void_p,
+            ctypes.c_int,
+            dp,
+            dp,
+            dp,
+            dp,
+            dp,
+            np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS"),
         ]
         lib.lbm_advance.restype = ctypes.c_int
         _lib = lib
@@ -109,7 +126,11 @@ def channel_mask(h: int, w: int, obstacle_radius: float = 0.0) -> np.ndarray:
 
 
 def channel_flow(
-    h: int, w: int, nu: float = 0.1, force: float = 1e-5, steps: int = 4000,
+    h: int,
+    w: int,
+    nu: float = 0.1,
+    force: float = 1e-5,
+    steps: int = 4000,
     obstacle_radius: float = 0.0,
 ) -> np.ndarray:
     """Steady channel flow as a [H, W, 2] float32 (u, v) field normalised to unit peak speed."""
@@ -186,6 +207,9 @@ class LiveLBM:
     # pump that sets a channel's flow. None keeps the legacy free-running fluid.
     target: np.ndarray = field(default=None)
     relax_steps: float = 0.0
+    channel_mode: bool = False
+    max_substep_speed: float = 0.0
+    max_substep_index: int = -1
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -201,6 +225,8 @@ class LiveLBM:
         obstacle_radius: float = 0.0,
         warm_steps: int = 3000,
         mask: np.ndarray | None = None,
+        force_sign: int = 1,
+        channel_mode: bool = False,
     ) -> LiveLBM:
         """Channel along world axis 0, warmed up to (near) steady flow.
 
@@ -217,8 +243,20 @@ class LiveLBM:
         u, v, rho = np.zeros(mask.shape), np.zeros(mask.shape), np.ones(mask.shape)
         f = np.zeros((*mask.shape, 9))
         _load().lbm_init(mask.shape[0], mask.shape[1], 1.0, u, v, f)
-        out = cls(f, mask, nu, channel_body_force(mask.shape[0], nu, peak_speed), peak_speed,
-                  u, v, rho, np.zeros((height, width, 2)))
+        if force_sign not in (-1, 1):
+            raise ValueError("force_sign must be -1 or 1")
+        out = cls(
+            f,
+            mask,
+            nu,
+            force_sign * channel_body_force(mask.shape[0], nu, peak_speed),
+            peak_speed,
+            u,
+            v,
+            rho,
+            np.zeros((height, width, 2)),
+            channel_mode=channel_mode,
+        )
         return out.advance(warm_steps)
 
     @classmethod
@@ -242,8 +280,19 @@ class LiveLBM:
         v = np.full(mask.shape, float(velocity[1]))
         f = np.zeros((*mask.shape, 9))
         _load().lbm_init(mask.shape[0], mask.shape[1], 1.0, u, v, f)
-        return cls(f, mask, nu, 0.0, peak_speed, u, v, np.ones(mask.shape),
-                   np.zeros((height, width, 2)), np.asarray(velocity, np.float64), relax_steps)
+        return cls(
+            f,
+            mask,
+            nu,
+            0.0,
+            peak_speed,
+            u,
+            v,
+            np.ones(mask.shape),
+            np.zeros((height, width, 2)),
+            np.asarray(velocity, np.float64),
+            relax_steps,
+        )
 
     def with_uniform_flow(self, velocity: tuple[float, float]) -> LiveLBM:
         """Fresh uniform fluid at `velocity` with this fluid's box, viscosity and relaxation."""
@@ -273,19 +322,46 @@ class LiveLBM:
         if self.target is not None and self.relax_steps > 0.0:
             gx, gy = (self.target - self.mean_velocity()) / self.relax_steps
             bx, by = bx + gx, by + gy
+        max_speed = np.zeros(1, np.float64)
+        max_index = np.full(1, -1, np.int32)
         rc = _load().lbm_advance(
-            self.mask.shape[0], self.mask.shape[1], self.mask, self.nu, bx, by,
-            force_l.ctypes.data, steps, f, u, v, rho,
+            self.mask.shape[0],
+            self.mask.shape[1],
+            self.mask,
+            self.nu,
+            bx,
+            by,
+            force_l.ctypes.data,
+            steps,
+            f,
+            u,
+            v,
+            rho,
+            max_speed,
+            max_index,
         )
         if rc < 0:
             raise ValueError("invalid LBM arguments (need h,w>=3, nu>0, steps>=0)")
         speed = float(np.max(np.hypot(u, v)))
-        if not np.isfinite(speed) or speed > MAX_LATTICE_SPEED:
+        checked_speed = float(max_speed[0]) if self.channel_mode else speed
+        if not np.isfinite(checked_speed) or checked_speed > MAX_LATTICE_SPEED:
+            where = f" at substep {int(max_index[0])}" if self.channel_mode else ""
             raise ValueError(
-                f"live LBM velocity {speed:.3g} exceeds the low-Mach limit {MAX_LATTICE_SPEED} "
-                "(lattice units); lower lbm_agent_drag or lbm_peak_speed, or raise lbm_viscosity"
+                f"live LBM velocity {checked_speed:.3g}{where} exceeds the low-Mach limit "
+                f"{MAX_LATTICE_SPEED} (lattice units); lower lbm_agent_drag or lbm_peak_speed, "
+                "or raise lbm_viscosity"
             )
-        return replace(self, f=f, u=u, v=v, rho=rho)
+        return replace(
+            self,
+            f=f,
+            u=u,
+            v=v,
+            rho=rho,
+            max_substep_speed=max(float(self.max_substep_speed), float(max_speed[0])),
+            max_substep_index=int(max_index[0])
+            if max_speed[0] >= self.max_substep_speed
+            else self.max_substep_index,
+        )
 
     def with_pending_force(self, force: np.ndarray) -> LiveLBM:
         force = np.asarray(force, np.float64)
@@ -328,10 +404,14 @@ def redistribute_solid_forces(force: np.ndarray, solid: np.ndarray) -> np.ndarra
         for r in range(1, max(h, w) + 1):
             span = range(-r, r + 1)
             # A set: on small grids several offsets wrap to the same cell.
-            ring = sorted({
-                ((y + dy) % h, (x + dx) % w)
-                for dy in span for dx in span if max(abs(dy), abs(dx)) == r
-            })
+            ring = sorted(
+                {
+                    ((y + dy) % h, (x + dx) % w)
+                    for dy in span
+                    for dx in span
+                    if max(abs(dy), abs(dx)) == r
+                }
+            )
             targets = [c for c in ring if not solid[c]]
             if targets:
                 for c in targets:
@@ -422,7 +502,10 @@ def agent_dipole_forces(
     ends, inside = [], np.ones(cell.shape[0], bool)
     for sign in (1, -1):
         point = cell + sign * offset
-        if toroidal:
+        if isinstance(toroidal, tuple):
+            point[:, 0] = np.mod(point[:, 0], h) if toroidal[0] else point[:, 0]
+            point[:, 1] = np.mod(point[:, 1], w) if toroidal[1] else point[:, 1]
+        elif toroidal:
             point = np.mod(point, [h, w])
         inside &= np.all((point >= 0) & (point < [h, w]), axis=1)
         ends.append(np.clip(point, 0, [h - 1, w - 1]))

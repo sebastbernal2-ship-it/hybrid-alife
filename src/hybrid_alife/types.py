@@ -101,6 +101,8 @@ class WorldConfig:
     lbm_solid_force: str = "drop"
     # "periodic": wall-free box carrying a uniform law (see LiveLBM.uniform); "channel" default.
     lbm_box: str = "channel"
+    # Opt-in 14x14 straight channel with signed constant axial forcing.
+    lbm_channel_sign: int = 1
     # Periodic box only: relaxation time (LBM steps) of the mean flow toward the imposed law.
     lbm_law_relax_steps: float = 0.0
     lbm_dipole_length: float = 2.0
@@ -119,6 +121,14 @@ class WorldConfig:
             raise ValueError(
                 f"unknown lbm_agent_coupling={self.lbm_agent_coupling!r} (monopole or dipole)"
             )
+        if self.lbm_box not in ("periodic", "channel", "straight_channel"):
+            raise ValueError("lbm_box must be periodic, channel or straight_channel")
+        if self.lbm_channel_sign not in (-1, 1):
+            raise ValueError("lbm_channel_sign must be -1 or 1")
+        if self.lbm_box == "straight_channel" and (
+            self.flow_solver != "lbm_live" or self.width != 14 or self.height != 14
+        ):
+            raise ValueError("straight_channel needs lbm_live and a 14x14 world")
         if self.lbm_geometry not in ("auto", "serpentine"):
             raise ValueError(f"unknown lbm_geometry={self.lbm_geometry!r} (auto or serpentine)")
         if self.lbm_solid_force not in ("drop", "redistribute"):

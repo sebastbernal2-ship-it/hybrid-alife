@@ -142,6 +142,10 @@ def initialize_embodied_population(
     k_pos, k_genome = jax.random.split(key)
     n = cfg.population_size
     positions = jax.random.uniform(k_pos, (n, 2), minval=0.0, maxval=1.0)
+    if world_cfg.lbm_box == "straight_channel":
+        positions = positions.at[:, 1].set(jnp.clip(
+            positions[:, 1], 1.0 / world_cfg.width,
+            (world_cfg.width - 1.0) / world_cfg.width - 1e-6))
     frac = float(getattr(cfg, "initial_alive_fraction", 1.0))
     n_alive = max(1, int(round(frac * n)))
     alive = jnp.arange(n) < n_alive
@@ -288,13 +292,15 @@ def build_world_field(
 
 
 def _food_gradient(
-    world: WorldState, positions: jax.Array, h: int, w: int
+    world: WorldState, positions: jax.Array, h: int, w: int, channel: bool = False
 ) -> jax.Array:
     resources = world.resources[..., 0]
     grid = positions_to_grid(positions, h, w)
     y, x = grid[:, 0], grid[:, 1]
-    right = resources[y, (x + 1) % w]
-    left = resources[y, (x - 1) % w]
+    right_x = jnp.minimum(x + 1, w - 1) if channel else (x + 1) % w
+    left_x = jnp.maximum(x - 1, 0) if channel else (x - 1) % w
+    right = resources[y, right_x]
+    left = resources[y, left_x]
     down = resources[(y + 1) % h, x]
     up = resources[(y - 1) % h, x]
     grad = jnp.stack([right - left, down - up], axis=-1)
@@ -326,7 +332,8 @@ def observe_embodied(
         sense = jnp.zeros((n, sixth_sense_dim(world_cfg)), dtype=jnp.float32)
     else:
         patch_flat = gather_patch(
-            field, pop.positions, embodied_cfg.obs_radius, h, w, world_cfg.toroidal
+            field, pop.positions, embodied_cfg.obs_radius, h, w, world_cfg.toroidal,
+            world_cfg.lbm_box == "straight_channel"
         )
         sense = sample_sixth_sense(
             world,
@@ -390,7 +397,9 @@ def observe_embodied(
         )
         proprio_parts.append(velocity - thrust)
     if embodied_cfg.food_gradient_features:
-        proprio_parts.append(_food_gradient(world, pop.positions, h, w))
+        proprio_parts.append(
+            _food_gradient(world, pop.positions, h, w, world_cfg.lbm_box == "straight_channel")
+        )
     proprio = jnp.concatenate(proprio_parts, axis=-1)
     parts = [patch_flat, sense]
     if embodied_cfg.probe_enabled:
@@ -547,7 +556,10 @@ def apply_embodied_actions(
 
     # Move with toroidal wrap
     new_pos = pop.positions + move * alive_f[:, None]
-    if world_cfg.toroidal:
+    if world_cfg.lbm_box == "straight_channel":
+        new_pos = new_pos.at[:, 0].set(jnp.mod(new_pos[:, 0], 1.0))
+        new_pos = new_pos.at[:, 1].set(jnp.clip(new_pos[:, 1], 1.0 / w, (w - 1.0) / w - 1e-6))
+    elif world_cfg.toroidal:
         new_pos = jnp.mod(new_pos, 1.0)
     else:
         new_pos = jnp.clip(new_pos, 0.0, 0.999)

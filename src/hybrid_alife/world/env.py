@@ -59,8 +59,8 @@ def initialize_world(cfg: WorldConfig, key: PRNGKey) -> WorldState:
             flow = jnp.asarray(lbm.channel_flow(h, w, obstacle_radius=h / 6 if obstacle else 0.0))
     noise = cfg.flow_noise_std * jax.random.normal(k3, flow.shape, dtype=jnp.float32)
     flow = flow + noise
-    shear = _compute_shear(flow)
-    shear_grad = _compute_shear_gradient(shear)
+    shear = _compute_shear(flow, channel=cfg.lbm_box == "straight_channel")
+    shear_grad = _compute_shear_gradient(shear, channel=cfg.lbm_box == "straight_channel")
     lift = _compute_lift_proxy(flow, shear, curvature, cfg)
     enrichment = _compute_enrichment_proxy(resources, hazards, lift, None, cfg)
     concentration = (
@@ -191,14 +191,20 @@ def dean_secondary_flow(curvature: jax.Array) -> jax.Array:
     return jnp.stack([-grad_y, grad_x], axis=-1).astype(jnp.float32)
 
 
-def _compute_shear(flow: jax.Array) -> jax.Array:
+def _compute_shear(flow: jax.Array, channel: bool = False) -> jax.Array:
     """Off-diagonal shear-tensor components (du/dy, dv/dx).
 
     For a 2D incompressible flow, these dominate the symmetric strain-rate
     tensor. We keep the [H, W, 2] layout for backwards compatibility.
     """
     dfx_dy = 0.5 * (jnp.roll(flow[..., 0], -1, axis=0) - jnp.roll(flow[..., 0], 1, axis=0))
-    dfy_dx = 0.5 * (jnp.roll(flow[..., 1], -1, axis=1) - jnp.roll(flow[..., 1], 1, axis=1))
+    if channel:
+        v = flow[..., 1]
+        east = jnp.concatenate([v[:, 1:], v[:, -1:]], axis=1)
+        west = jnp.concatenate([v[:, :1], v[:, :-1]], axis=1)
+        dfy_dx = 0.5 * (east - west)
+    else:
+        dfy_dx = 0.5 * (jnp.roll(flow[..., 1], -1, axis=1) - jnp.roll(flow[..., 1], 1, axis=1))
     return jnp.stack([dfx_dy, dfy_dx], axis=-1)
 
 
@@ -207,10 +213,14 @@ def shear_magnitude(shear: jax.Array) -> jax.Array:
     return jnp.linalg.norm(shear, axis=-1)
 
 
-def _compute_shear_gradient(shear: jax.Array) -> jax.Array:
+def _compute_shear_gradient(shear: jax.Array, channel: bool = False) -> jax.Array:
     mag = shear_magnitude(shear)
     grad_y = 0.5 * (jnp.roll(mag, -1, axis=0) - jnp.roll(mag, 1, axis=0))
-    grad_x = 0.5 * (jnp.roll(mag, -1, axis=1) - jnp.roll(mag, 1, axis=1))
+    if channel:
+        grad_x = 0.5 * (jnp.concatenate([mag[:, 1:], mag[:, -1:]], axis=1)
+                        - jnp.concatenate([mag[:, :1], mag[:, :-1]], axis=1))
+    else:
+        grad_x = 0.5 * (jnp.roll(mag, -1, axis=1) - jnp.roll(mag, 1, axis=1))
     return jnp.stack([grad_y, grad_x], axis=-1)
 
 
@@ -281,7 +291,7 @@ def _compute_enrichment_proxy(
 
 
 def advect_field(
-    field: jax.Array, flow: jax.Array, dt: float, toroidal: bool
+    field: jax.Array, flow: jax.Array, dt: float, toroidal: bool, channel: bool = False
 ) -> jax.Array:
     """Semi-Lagrangian bilinear advection of `field` by `flow`.
 
@@ -296,21 +306,19 @@ def advect_field(
     )
     sample_y = yy - dt * flow[..., 0]
     sample_x = xx - dt * flow[..., 1]
-    if toroidal:
+    if toroidal or channel:
         sample_y = jnp.mod(sample_y, h)
-        sample_x = jnp.mod(sample_x, w)
     else:
         sample_y = jnp.clip(sample_y, 0.0, h - 1.0)
-        sample_x = jnp.clip(sample_x, 0.0, w - 1.0)
+    if channel:
+        sample_x = jnp.clip(sample_x, 1.0, w - 2.0)
+    else:
+        sample_x = jnp.mod(sample_x, w) if toroidal else jnp.clip(sample_x, 0.0, w - 1.0)
 
     y0 = jnp.floor(sample_y).astype(jnp.int32)
     x0 = jnp.floor(sample_x).astype(jnp.int32)
-    if toroidal:
-        y1 = jnp.mod(y0 + 1, h)
-        x1 = jnp.mod(x0 + 1, w)
-    else:
-        y1 = jnp.minimum(y0 + 1, h - 1)
-        x1 = jnp.minimum(x0 + 1, w - 1)
+    y1 = jnp.mod(y0 + 1, h) if toroidal or channel else jnp.minimum(y0 + 1, h - 1)
+    x1 = jnp.minimum(x0 + 1, w - 1) if channel or not toroidal else jnp.mod(x0 + 1, w)
     fy = (sample_y - y0.astype(jnp.float32))[..., None]
     fx = (sample_x - x0.astype(jnp.float32))[..., None]
 
@@ -338,6 +346,9 @@ def new_live_lbm(cfg: WorldConfig):
             cfg.height, cfg.width, nu=cfg.lbm_viscosity, peak_speed=cfg.lbm_peak_speed,
             relax_steps=cfg.lbm_law_relax_steps,
         )
+    if cfg.lbm_box == "straight_channel":
+        return LiveLBM.channel(cfg.height, cfg.width, nu=0.10, peak_speed=0.075,
+                               warm_steps=3000, force_sign=cfg.lbm_channel_sign, channel_mode=True)
     if cfg.lbm_geometry == "serpentine":
         return LiveLBM.channel(
             cfg.height, cfg.width, nu=cfg.lbm_viscosity, peak_speed=cfg.lbm_peak_speed,
@@ -370,13 +381,13 @@ def step_world(state: SimState, cfg: WorldConfig) -> SimState:
             state.lbm = new_live_lbm(cfg)
         state.lbm = state.lbm.advance(cfg.lbm_substeps)
         flow = jnp.asarray(state.lbm.flow())
-        shear = _compute_shear(flow)
-        shear_grad = _compute_shear_gradient(shear)
+        shear = _compute_shear(flow, channel=cfg.lbm_box == "straight_channel")
+        shear_grad = _compute_shear_gradient(shear, channel=cfg.lbm_box == "straight_channel")
         lift = _compute_lift_proxy(flow, shear, world.curvature, cfg)
     elif cfg.drifting:
         flow = _drift_flow(world.flow, world.time, cfg, k_drift)
-        shear = _compute_shear(flow)
-        shear_grad = _compute_shear_gradient(shear)
+        shear = _compute_shear(flow, channel=cfg.lbm_box == "straight_channel")
+        shear_grad = _compute_shear_gradient(shear, channel=cfg.lbm_box == "straight_channel")
         lift = _compute_lift_proxy(flow, shear, world.curvature, cfg)
     else:
         flow = world.flow
@@ -389,22 +400,26 @@ def step_world(state: SimState, cfg: WorldConfig) -> SimState:
         decay=cfg.concentration_decay,
         diffusion=cfg.concentration_diffusion,
         toroidal=cfg.toroidal,
+        channel=cfg.lbm_box == "straight_channel",
     )
     if cfg.flow_advection_strength > 0.0:
         concentration = advect_field(
-            concentration, flow, cfg.flow_advection_strength, cfg.toroidal
+            concentration, flow, cfg.flow_advection_strength, cfg.toroidal,
+            cfg.lbm_box == "straight_channel",
         )
     metabolites = diffuse_decay(
         world.metabolites,
         decay=cfg.metabolite_decay,
         diffusion=cfg.metabolite_diffusion,
         toroidal=cfg.toroidal,
+        channel=cfg.lbm_box == "straight_channel",
     )
 
     resources = world.resources
     if cfg.resource_advection_strength > 0.0:
         resources = advect_field(
-            resources, flow, cfg.resource_advection_strength, cfg.toroidal
+            resources, flow, cfg.resource_advection_strength, cfg.toroidal,
+            cfg.lbm_box == "straight_channel",
         )
     resources = jnp.clip(resources + cfg.resource_regen, 0.0, 1.0)
     hazards = world.hazards * cfg.hazard_decay
@@ -445,13 +460,19 @@ def _drift_flow(
     return 0.99 * rotated * mod + perturb
 
 
-def diffuse_decay(x: jax.Array, decay: float, diffusion: float, toroidal: bool) -> jax.Array:
+def diffuse_decay(
+    x: jax.Array, decay: float, diffusion: float, toroidal: bool, channel: bool = False
+) -> jax.Array:
     """Five-point stencil diffusion plus decay."""
-    if toroidal:
+    if toroidal or channel:
         north = jnp.roll(x, -1, axis=0)
         south = jnp.roll(x, 1, axis=0)
-        east = jnp.roll(x, -1, axis=1)
-        west = jnp.roll(x, 1, axis=1)
+        if channel:
+            east = jnp.concatenate([x[:, 1:], x[:, -1:]], axis=1)
+            west = jnp.concatenate([x[:, :1], x[:, :-1]], axis=1)
+        else:
+            east = jnp.roll(x, -1, axis=1)
+            west = jnp.roll(x, 1, axis=1)
     else:
         north = jnp.concatenate([x[1:], x[-1:]], axis=0)
         south = jnp.concatenate([x[:1], x[:-1]], axis=0)
@@ -501,7 +522,8 @@ def compute_density(
 
 
 def gather_patch(
-    field: jax.Array, positions: jax.Array, radius: int, h: int, w: int, toroidal: bool
+    field: jax.Array, positions: jax.Array, radius: int, h: int, w: int,
+    toroidal: bool, channel: bool = False
 ) -> jax.Array:
     """Gather a (2r+1)x(2r+1) patch from a [H, W, C] field for each position.
 
@@ -513,12 +535,11 @@ def gather_patch(
     oy, ox = jnp.meshgrid(offsets, offsets, indexing="ij")
     ry = grid[:, 0:1, None] + oy[None]
     rx = grid[:, 1:2, None] + ox[None]
-    if toroidal:
-        ry = jnp.mod(ry, h)
-        rx = jnp.mod(rx, w)
+    ry = jnp.mod(ry, h) if toroidal or channel else jnp.clip(ry, 0, h - 1)
+    if channel:
+        rx = jnp.clip(rx, 1, w - 2)
     else:
-        ry = jnp.clip(ry, 0, h - 1)
-        rx = jnp.clip(rx, 0, w - 1)
+        rx = jnp.mod(rx, w) if toroidal else jnp.clip(rx, 0, w - 1)
     patch = field[ry, rx]
     return patch.reshape((positions.shape[0], side * side * field.shape[-1]))
 

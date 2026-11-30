@@ -60,6 +60,7 @@ def _sample_field_delayed(
     delay_steps: int,
     h: int,
     w: int,
+    channel: bool = False,
 ) -> jax.Array:
     """Sample a field at a position trace upstream by `delay_steps` of flow.
 
@@ -71,7 +72,8 @@ def _sample_field_delayed(
     cell_flow = flow[grid[:, 0], grid[:, 1]]  # [N, 2]
     # walk upstream by delay_steps; toroidal modulus keeps indices in range
     fy = (grid[:, 0].astype(jnp.float32) - delay_steps * cell_flow[:, 0]) % h
-    fx = (grid[:, 1].astype(jnp.float32) - delay_steps * cell_flow[:, 1]) % w
+    raw_x = grid[:, 1].astype(jnp.float32) - delay_steps * cell_flow[:, 1]
+    fx = jnp.clip(raw_x, 1.0, w - 2.0) if channel else raw_x % w
     ry = jnp.clip(fy.astype(jnp.int32), 0, h - 1)
     rx = jnp.clip(fx.astype(jnp.int32), 0, w - 1)
     return field[ry, rx]
@@ -161,11 +163,12 @@ def sample_sixth_sense(
     if embodied_cfg.sense_delayed and embodied_cfg.sense_delay_steps > 0:
         d = int(embodied_cfg.sense_delay_steps)
         flow = world.flow
-        curv = _sample_field_delayed(world.curvature, positions, flow, d, h, w)
-        sgrad = _sample_field_delayed(world.shear_grad, positions, flow, d, h, w)
-        enr = _sample_field_delayed(world.enrichment, positions, flow, d, h, w)
-        lft = _sample_field_delayed(world.lift, positions, flow, d, h, w)
-        conc = _sample_field_delayed(world.concentration, positions, flow, d, h, w)
+        channel = world_cfg.lbm_box == "straight_channel"
+        curv = _sample_field_delayed(world.curvature, positions, flow, d, h, w, channel)
+        sgrad = _sample_field_delayed(world.shear_grad, positions, flow, d, h, w, channel)
+        enr = _sample_field_delayed(world.enrichment, positions, flow, d, h, w, channel)
+        lft = _sample_field_delayed(world.lift, positions, flow, d, h, w, channel)
+        conc = _sample_field_delayed(world.concentration, positions, flow, d, h, w, channel)
     else:
         curv = sample_field_at(world.curvature, positions, h, w)
         sgrad = sample_field_at(world.shear_grad, positions, h, w)
