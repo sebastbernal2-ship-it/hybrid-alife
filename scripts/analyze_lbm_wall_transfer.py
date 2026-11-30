@@ -77,6 +77,9 @@ def analyze(root: Path):
                         expected_world["lbm_peak_speed"] = config.get("profile_speed")
                     if (
                         row.get("git_sha") != manifest.get("git_sha")
+                        or row.get("genome_archive_sha256") != manifest.get("provenance", {}).get(
+                            "genome_file_hashes", {}
+                        ).get(str(10000 + seed - 30000))
                         or not isinstance(config, dict)
                         or config.get("control") != (arm if arm in ("oracle", "fixed", "anchor") else "genome")
                         or config.get("ticks") != 12

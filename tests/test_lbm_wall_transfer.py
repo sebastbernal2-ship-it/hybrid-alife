@@ -5,7 +5,13 @@ import numpy as np
 import pytest
 
 from scripts.analyze_lbm_wall_transfer import lower
-from scripts.measure_lbm_wall_transfer import _sha256, _stream, _trial_config, _validate_trial
+from scripts.measure_lbm_wall_transfer import (
+    _existing_trial,
+    _sha256,
+    _stream,
+    _trial_config,
+    _validate_trial,
+)
 
 
 def test_seed_streams_are_paired_by_sign_and_seed():
@@ -44,14 +50,33 @@ def test_resume_trial_requires_complete_finite_matching_provenance(tmp_path: Pat
         "trial_stream_seed": _stream(31000, 1), "action_trace_sha256": "abc",
         "score_enabled": True, "git_sha": "sha",
         "config": _trial_config("channel", "oracle", 0.05, 1),
+        "genome_archive_sha256": "archive-sha",
     }
     _validate_trial(row, seed=31000, domain="channel", sign=1, arm="oracle",
-                    git_sha="sha", speed=0.05, smoke=True, path=tmp_path / "trial.json")
+                    git_sha="sha", speed=0.05, smoke=True,
+                    genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")
+    trial_path = tmp_path / "trial.json"
+    trial_path.write_text(json.dumps(row))
+    assert _existing_trial(
+        trial_path, seed=31000, domain="channel", sign=1, arm="oracle", git_sha="sha",
+        speed=0.05, smoke=True, genome_archive_sha256="archive-sha",
+    ) == row
+    assert _existing_trial(
+        tmp_path / "missing.json", seed=31000, domain="channel", sign=1, arm="oracle",
+        git_sha="sha", speed=0.05, smoke=True, genome_archive_sha256="archive-sha",
+    ) is None
     bad = dict(row, git_sha="other")
     with pytest.raises(ValueError, match="provenance mismatch"):
         _validate_trial(bad, seed=31000, domain="channel", sign=1, arm="oracle",
-                        git_sha="sha", speed=0.05, smoke=True, path=tmp_path / "trial.json")
+                        git_sha="sha", speed=0.05, smoke=True,
+                        genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")
+    bad = dict(row, genome_archive_sha256="other")
+    with pytest.raises(ValueError, match="provenance mismatch"):
+        _validate_trial(bad, seed=31000, domain="channel", sign=1, arm="oracle",
+                        git_sha="sha", speed=0.05, smoke=True,
+                        genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")
     bad = dict(row, step_scores=[float("nan")] * 12)
     with pytest.raises(ValueError, match="non-finite"):
         _validate_trial(bad, seed=31000, domain="channel", sign=1, arm="oracle",
-                        git_sha="sha", speed=0.05, smoke=True, path=tmp_path / "trial.json")
+                        git_sha="sha", speed=0.05, smoke=True,
+                        genome_archive_sha256="archive-sha", path=tmp_path / "trial.json")
