@@ -48,12 +48,16 @@ def analyze(root: Path):
                     p = root / "trials" / f"{seed}_{domain}_{sign:+d}_{arm}.json"
                     row = json.loads(p.read_text())
                     steps = np.asarray(row["step_scores"], float)
-                    score, speed = float(row["score"]), float(row["max_lattice_speed"])
+                    score = float(row["score"])
+                    speed = float(row["max_lattice_speed"])
+                    substep_speed = float(row["substep_max_lattice_speed"])
                     if (
                         steps.shape != (12,)
                         or not np.isfinite(steps).all()
                         or not np.isfinite(speed)
                         or speed > 0.30
+                        or not np.isfinite(substep_speed)
+                        or substep_speed > 0.30
                         or not np.isfinite(score)
                         or abs(score - steps.mean()) > 1e-6
                     ):

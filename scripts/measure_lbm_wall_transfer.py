@@ -29,6 +29,7 @@ from measure_lbm_independent_target import (
     embodied_law_config,
 )
 
+from hybrid_alife.agents.embodied import observe_embodied
 from hybrid_alife.experiments.runner import initialize_sim, step_sim
 from hybrid_alife.physics.lbm import LiveLBM
 
@@ -81,9 +82,13 @@ def _mean_flow(lbm) -> np.ndarray:
     return np.asarray(lbm.velocity(), dtype=float).mean(axis=(0, 1))
 
 
-def _observation(state) -> np.ndarray:
-    # Policy input is embodied.previous_velocity; evaluator labels live outside it.
-    return np.asarray(state.embodied.previous_velocity)
+def _observation(state, cfg) -> np.ndarray:
+    """Return the actual policy input tensor, including all configured senses."""
+    return np.asarray(
+        observe_embodied(
+            state.embodied, state.world, cfg.embodied, cfg.world, state.rng
+        )
+    )
 
 
 def evaluate(
@@ -128,7 +133,7 @@ def evaluate(
         state.lbm = state.lbm.with_uniform_flow((float(sign) * profile_speed, 0.0))
         measured = _mean_flow(state.lbm)
     state.world.flow = jnp.asarray(state.lbm.flow())
-    observation_before = _observation(state).copy()
+    observation_before = _observation(state, cfg).copy()
     ref = np.array([float(sign), 0.0])
     if control != "genome":
         vec = {
@@ -173,7 +178,7 @@ def evaluate(
         "mean_flow": measured.tolist(),
         "profile_speed": abs(float(measured[0])),
         "observation_finite": bool(np.isfinite(observation_before).all()),
-        "target_in_observation": False,
+        "observation_shape": list(observation_before.shape),
         "trial_stream_seed": _stream(seed, sign),
         "action_trace_sha256": trace_hash.hexdigest(),
         "score_enabled": score_enabled,
@@ -285,7 +290,7 @@ def _seed_job(args):
             off = evaluate(seed, 1, domain, None, speed, "oracle", False)
             if on["action_trace_sha256"] != off["action_trace_sha256"]:
                 raise ValueError(f"{domain} action trace changed when scoring toggled")
-            if not on["observation_finite"] or on["target_in_observation"]:
+            if not on["observation_finite"]:
                 raise ValueError(f"{domain} observation isolation smoke failed")
     return {"eval_seed": seed, "train_seed": train_seed, "complete": True}
 

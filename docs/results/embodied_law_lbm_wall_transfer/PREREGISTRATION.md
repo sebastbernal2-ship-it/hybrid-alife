@@ -26,6 +26,8 @@ Stop on smoke failure, nonfinite values, missing/malformed cells, provenance mis
 
 Non-smoke runs require exactly all 64 pairs, write each seed/trial atomically, support safe resume, and record git SHA, dirty flag and hashes. Analyzer rejects smoke, dirty, mixed or incomplete data and checks trial score equals mean(step_scores) within 1e−6.
 
+The full design contains 1,024 trial cells (64 seeds × 2 domains × 2 signs × 4 genome sets), or 12,288 world ticks and 122,880 agent-coupled fluid substeps. Channel initialization adds 1,536,000 agent-free warm-up substeps, plus the blank-profile check. A local CPU timing pilot on three repeated evaluations per domain (after first-call JAX compilation) measured medians of 0.309 s/channel trial and 0.280 s/periodic trial. Linear projection with two workers is about 3 minutes; budget 6 minutes for startup and machine variation, with the 60-minute cap as the hard stop. This is an estimate, not a seed run.
+
 ## Claims and limitations
 
 Allowed claims: gate 1 tests relative advantage in this channel; gate 2 adds absolute alignment; gate 3 adds bounded loss relative to the matched periodic control. Wall contact, shear and profile are confounded; signs/headings are familiar; horizon is short; evidence is zero-shot alignment only. No survival, causal-understanding or curved-flow claim is supported.

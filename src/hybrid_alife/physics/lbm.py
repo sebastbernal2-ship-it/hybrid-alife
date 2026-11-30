@@ -342,8 +342,9 @@ class LiveLBM:
         )
         if rc < 0:
             raise ValueError("invalid LBM arguments (need h,w>=3, nu>0, steps>=0)")
-        speed = float(np.max(np.hypot(u, v)))
-        checked_speed = float(max_speed[0]) if self.channel_mode else speed
+        # The protocol's low-Mach guard applies to every substep, including periodic trials;
+        # checking only the final state can miss a transient overspeed within an advance batch.
+        checked_speed = float(max_speed[0])
         if not np.isfinite(checked_speed) or checked_speed > MAX_LATTICE_SPEED:
             where = f" at substep {int(max_index[0])}" if self.channel_mode else ""
             raise ValueError(
